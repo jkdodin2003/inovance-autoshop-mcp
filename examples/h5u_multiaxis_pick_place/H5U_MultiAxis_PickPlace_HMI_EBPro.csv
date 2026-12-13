@@ -1,0 +1,44 @@
+﻿g_bStartBtn,Inovance_H5U_PickPlace,X,0,面板启动按钮,Bit
+g_bStopBtn,Inovance_H5U_PickPlace,X,1,面板停止按钮(NC),Bit
+g_bEStopOk,Inovance_H5U_PickPlace,X,2,急停回路正常,Bit
+g_bSafetyDoorOk,Inovance_H5U_PickPlace,X,3,安全门联锁闭合,Bit
+g_bVacSensor,Inovance_H5U_PickPlace,X,4,真空吸盘到位检测,Bit
+g_bServoEnableOut,Inovance_H5U_PickPlace,Y,0,伺服使能指示灯,Bit
+g_bVacuumValve,Inovance_H5U_PickPlace,Y,1,真空吸盘电磁阀,Bit
+g_bRunLamp,Inovance_H5U_PickPlace,Y,2,运行绿灯,Bit
+g_bFaultLamp,Inovance_H5U_PickPlace,Y,3,报警红灯,Bit
+g_bSysEnabled,Inovance_H5U_PickPlace,M,0,系统安全使能总标志,Bit
+g_bAutoRunning,Inovance_H5U_PickPlace,M,1,自动运行标志,Bit
+g_bFaultLatched,Inovance_H5U_PickPlace,M,2,系统故障锁存,Bit
+g_bMoveXTrigger,Inovance_H5U_PickPlace,Symbolic,g_bMoveXTrigger,X轴绝对定位触发,Bit
+g_bMoveZTrigger,Inovance_H5U_PickPlace,Symbolic,g_bMoveZTrigger,Z轴绝对定位触发,Bit
+g_rTargetX,Inovance_H5U_PickPlace,Symbolic,g_rTargetX,X轴当前目标位置(mm),32-bit Float
+g_rTargetZ,Inovance_H5U_PickPlace,Symbolic,g_rTargetZ,Z轴当前目标位置(mm),32-bit Float
+g_iRawVacAdc,Inovance_H5U_PickPlace,D,200,真空传感器模拟量原始值,16-bit Signed
+g_diIntTickCount,Inovance_H5U_PickPlace,Symbolic,g_diIntTickCount,10ms定时中断心跳计数,32-bit Signed
+g_eState,Inovance_H5U_PickPlace,Symbolic,g_eState,取放料主状态机枚举,16-bit Signed
+g_arMatrix,Inovance_H5U_PickPlace,Symbolic,g_arMatrix,2x3料盘料位状态矩阵,16-bit Signed
+g_stRecipe.arPosX,Inovance_H5U_PickPlace,Symbolic,g_stRecipe.arPosX,掉电保持取放料工艺配方 - 4工位X轴目标坐标(mm),32-bit Float
+g_stRecipe.arPosZ,Inovance_H5U_PickPlace,Symbolic,g_stRecipe.arPosZ,掉电保持取放料工艺配方 - 4工位Z轴目标坐标(mm),32-bit Float
+g_stRecipe.rRunVelX,Inovance_H5U_PickPlace,Symbolic,g_stRecipe.rRunVelX,掉电保持取放料工艺配方 - X轴运行速度(mm/s),32-bit Float
+g_stRecipe.rRunVelZ,Inovance_H5U_PickPlace,Symbolic,g_stRecipe.rRunVelZ,掉电保持取放料工艺配方 - Z轴运行速度(mm/s),32-bit Float
+g_stRecipe.iActiveSlot,Inovance_H5U_PickPlace,Symbolic,g_stRecipe.iActiveSlot,掉电保持取放料工艺配方 - 当前执行工位索引(0..3),16-bit Signed
+g_stDiagX.bReady,Inovance_H5U_PickPlace,Symbolic,g_stDiagX.bReady,X轴运动诊断结构 - 伺服使能就绪,Bit
+g_stDiagX.bHomed,Inovance_H5U_PickPlace,Symbolic,g_stDiagX.bHomed,X轴运动诊断结构 - 回原点完成,Bit
+g_stDiagX.bInPos,Inovance_H5U_PickPlace,Symbolic,g_stDiagX.bInPos,X轴运动诊断结构 - 绝对定位到位,Bit
+g_stDiagX.bBusy,Inovance_H5U_PickPlace,Symbolic,g_stDiagX.bBusy,X轴运动诊断结构 - 运动指令执行中,Bit
+g_stDiagX.bError,Inovance_H5U_PickPlace,Symbolic,g_stDiagX.bError,X轴运动诊断结构 - 轴指令报错,Bit
+g_stDiagX.iErrorId,Inovance_H5U_PickPlace,Symbolic,g_stDiagX.iErrorId,X轴运动诊断结构 - 最新错误码,16-bit Signed
+g_stDiagZ.bReady,Inovance_H5U_PickPlace,Symbolic,g_stDiagZ.bReady,Z轴运动诊断结构 - 伺服使能就绪,Bit
+g_stDiagZ.bHomed,Inovance_H5U_PickPlace,Symbolic,g_stDiagZ.bHomed,Z轴运动诊断结构 - 回原点完成,Bit
+g_stDiagZ.bInPos,Inovance_H5U_PickPlace,Symbolic,g_stDiagZ.bInPos,Z轴运动诊断结构 - 绝对定位到位,Bit
+g_stDiagZ.bBusy,Inovance_H5U_PickPlace,Symbolic,g_stDiagZ.bBusy,Z轴运动诊断结构 - 运动指令执行中,Bit
+g_stDiagZ.bError,Inovance_H5U_PickPlace,Symbolic,g_stDiagZ.bError,Z轴运动诊断结构 - 轴指令报错,Bit
+g_stDiagZ.iErrorId,Inovance_H5U_PickPlace,Symbolic,g_stDiagZ.iErrorId,Z轴运动诊断结构 - 最新错误码,16-bit Signed
+hmi_bAutoStart,Inovance_H5U_PickPlace,M,100,HMI自动循环启动,Bit
+hmi_bHomeCmd,Inovance_H5U_PickPlace,M,101,HMI一键回原点,Bit
+hmi_bStopCmd,Inovance_H5U_PickPlace,M,102,HMI受控停止,Bit
+hmi_bResetFault,Inovance_H5U_PickPlace,M,103,HMI故障复位,Bit
+hmi_iStepCode,Inovance_H5U_PickPlace,D,100,HMI当前工艺步号,16-bit Signed
+hmi_diCycleCount,Inovance_H5U_PickPlace,D,110,HMI累计取放料件数(掉电保持),32-bit Signed
+hmi_rScaledLoad,Inovance_H5U_PickPlace,D,120,HMI真空负压标定值(kPa),32-bit Float

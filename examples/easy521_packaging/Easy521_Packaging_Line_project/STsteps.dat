@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+	<version>1.0</version>
+	<company>Inovance</company>
+	<Node><strProgName>SBR_BATCH_COUNT</strProgName>
+		<strCaption>SBR_BATCH_COUNT</strCaption>
+		<strInst></strInst>
+		<strTrueInst>SBR_BATCH_COUNT</strTrueInst>
+		<offSetLine>53</offSetLine>
+		<startNum>1</startNum>
+		<endNum>53</endNum>
+		<endNumOffSet>1</endNumOffSet>
+		<orgLine>1</orgLine>
+		<uFileID>1</uFileID>
+		<InvalidLine>8,15,23,31,34,42,53,54,58</InvalidLine>
+		</Node>
+	<Node><strProgName>_CALL_FB_FB_CONVEYORZONE_00000000</strProgName>
+		<strCaption>FB_ConveyorZone</strCaption>
+		<strInst>fbInfeedZone</strInst>
+		<strTrueInst>fbInfeedZone</strTrueInst>
+		<offSetLine>63</offSetLine>
+		<startNum>1</startNum>
+		<endNum>86</endNum>
+		<endNumOffSet>4</endNumOffSet>
+		<orgLine>1</orgLine>
+		<uFileID>2</uFileID>
+		<InvalidLine>8,15,23,31,34,42,58,59</InvalidLine>
+		</Node>
+	<FileNameToStep><Node><Key>SBR_BATCH_COUNT</Key>
+		<Value>51</Value>
+		</Node>
+	<Node><Key>_CALL_FB_FB_CONVEYORZONE_00000000</Key>
+		<Value>97</Value>
+		</Node>
+	</FileNameToStep>
+</root>
