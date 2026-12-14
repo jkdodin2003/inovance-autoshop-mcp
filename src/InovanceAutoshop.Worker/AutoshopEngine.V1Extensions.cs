@@ -316,7 +316,8 @@ public sealed unsafe partial class AutoshopEngine
             {
                 var fnGetSize = (delegate* unmanaged[Thiscall]<IntPtr, int>)GetVSlot(gvtList, 13);
                 var fnGetAt = (delegate* unmanaged[Thiscall]<IntPtr, int, IntPtr>)GetVSlot(gvtList, 14);
-                var fnRemoveAt = (delegate* unmanaged[Thiscall]<IntPtr, int, int, void>)GetVSlot(gvtList, 19);
+                // CGVTList::RemoveAt(int nIndex) is vtable slot 16 (?RemoveAt@CGVTList@@UAEXH@Z, ret 4).
+                var fnRemoveAt = (delegate* unmanaged[Thiscall]<IntPtr, int, void>)GetVSlot(gvtList, 16);
                 int cnt = fnGetSize(gvtList);
                 for (int i = cnt - 1; i >= 0; i--)
                 {
@@ -326,7 +327,7 @@ public sealed unsafe partial class AutoshopEngine
                     string addr = CallCStringGetter(item, 8);
                     if (toDelete.Contains(nm) || toDelete.Contains(addr))
                     {
-                        fnRemoveAt(gvtList, i, 1);
+                        fnRemoveAt(gvtList, i);
                         deleted.Add(!string.IsNullOrEmpty(nm) ? nm : addr);
                     }
                 }
