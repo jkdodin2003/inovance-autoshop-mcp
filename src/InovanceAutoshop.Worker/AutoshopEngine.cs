@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using System.Xml.Linq;
 using static InovanceAutoshop.Worker.NativeInterop;
@@ -48,12 +49,13 @@ public sealed unsafe partial class AutoshopEngine
     private delegate* unmanaged[Cdecl]<IntPtr, IntPtr> _fnLoadStru;
     private delegate* unmanaged[Cdecl]<IntPtr, IntPtr> _fnLoadFB;
     private delegate* unmanaged[Cdecl]<IntPtr, IntPtr> _fnLoadVarTbl;
+    private delegate* unmanaged[Cdecl]<IntPtr, int, IntPtr, IntPtr> _fnCreateEtherCATVar;
+    private delegate* unmanaged[Cdecl]<void> _fnClearEtherCATVarTable;
     private delegate* unmanaged[Cdecl]<IntPtr, IntPtr> _fnGetVarByName;
     private delegate* unmanaged[Cdecl]<IntPtr, IntPtr, IntPtr, IntPtr> _fnAddVar2Table;
     private delegate* unmanaged[Cdecl]<IntPtr, IntPtr, IntPtr> _fnCreateFbInst;
     private delegate* unmanaged[Cdecl]<IntPtr> _fnGetFbInstTbl;
     private delegate* unmanaged[Cdecl]<IntPtr, int> _fnGetDataTypeByName;
-    private delegate* unmanaged[Cdecl]<IntPtr, void> _fnOnAddUdType;
     private delegate* unmanaged[Cdecl]<void> _fnClearVarTblOrder;
     private delegate* unmanaged[Cdecl]<IntPtr, void> _fnAddVarTblName;
     private delegate* unmanaged[Cdecl]<IntPtr, int> _fnUpdateVar2Alias;
@@ -201,12 +203,13 @@ public sealed unsafe partial class AutoshopEngine
         _fnLoadStru = (delegate* unmanaged[Cdecl]<IntPtr, IntPtr>)GetProcAddress(_hIm, "?LoadStru@IH530SysResMgr@@SAPAVCH530StructTypeData@@V?$CStringT@_WV?$StrTraitMFC_DLL@_WV?$ChTraitsCRT@_W@ATL@@@@@ATL@@@Z");
         _fnLoadFB = (delegate* unmanaged[Cdecl]<IntPtr, IntPtr>)GetProcAddress(_hIm, "?LoadFB@IH530SysResMgr@@SAPAVCH530UDTypeData@@V?$CStringT@_WV?$StrTraitMFC_DLL@_WV?$ChTraitsCRT@_W@ATL@@@@@ATL@@@Z");
         _fnLoadVarTbl = (delegate* unmanaged[Cdecl]<IntPtr, IntPtr>)GetProcAddress(_hIm, "?LoadVarTbl@IH530SysResMgr@@SAPAVCH530VarTable@@V?$CStringT@_WV?$StrTraitMFC_DLL@_WV?$ChTraitsCRT@_W@ATL@@@@@ATL@@@Z");
+        _fnCreateEtherCATVar = (delegate* unmanaged[Cdecl]<IntPtr, int, IntPtr, IntPtr>)GetProcAddress(_hIm, "?CreateEtherCATVar@IH530SysResMgr@@SAPAVCH530Var@@V?$CStringT@_WV?$StrTraitMFC_DLL@_WV?$ChTraitsCRT@_W@ATL@@@@@ATL@@W4EnumGCMDataType@@0@Z");
+        _fnClearEtherCATVarTable = (delegate* unmanaged[Cdecl]<void>)GetProcAddress(_hIm, "?ClearEtherCATVarTable@IH530SysResMgr@@SAXXZ");
         _fnGetVarByName = (delegate* unmanaged[Cdecl]<IntPtr, IntPtr>)GetProcAddress(_hIm, "?GetVarByName@IH530SysResMgr@@SAPAVCH530Var@@V?$CStringT@_WV?$StrTraitMFC_DLL@_WV?$ChTraitsCRT@_W@ATL@@@@@ATL@@@Z");
         _fnAddVar2Table = (delegate* unmanaged[Cdecl]<IntPtr, IntPtr, IntPtr, IntPtr>)GetProcAddress(_hIm, "?AddVar2Table@IH530SysResMgr@@SAPAVCH530Var@@V?$CStringT@_WV?$StrTraitMFC_DLL@_WV?$ChTraitsCRT@_W@ATL@@@@@ATL@@0PAVCH530VarTable@@@Z");
         _fnCreateFbInst = (delegate* unmanaged[Cdecl]<IntPtr, IntPtr, IntPtr>)GetProcAddress(_hIm, "?CreateFBInstance@IH530SysResMgr@@SAPAVCH530Var@@V?$CStringT@_WV?$StrTraitMFC_DLL@_WV?$ChTraitsCRT@_W@ATL@@@@@ATL@@0@Z");
         _fnGetFbInstTbl = (delegate* unmanaged[Cdecl]<IntPtr>)GetProcAddress(_hIm, "?GetFBInstTbl@IH530SysResMgr@@SAPAVCH530VarTable@@XZ");
         _fnGetDataTypeByName = (delegate* unmanaged[Cdecl]<IntPtr, int>)GetProcAddress(_hIm, "?GetDataTypeByName@IH530SysResMgr@@SA?AW4EnumGCMDataType@@V?$CStringT@_WV?$StrTraitMFC_DLL@_WV?$ChTraitsCRT@_W@ATL@@@@@ATL@@@Z");
-        _fnOnAddUdType = (delegate* unmanaged[Cdecl]<IntPtr, void>)GetProcAddress(_hIm, "?OnAddUDType@IH530SysResMgr@@SAXV?$CStringT@_WV?$StrTraitMFC_DLL@_WV?$ChTraitsCRT@_W@ATL@@@@@ATL@@@Z");
         _fnClearVarTblOrder = (delegate* unmanaged[Cdecl]<void>)GetProcAddress(_hIm, "?ClearVarTblOrder@IH530SysResMgr@@SAXXZ");
         _fnAddVarTblName = (delegate* unmanaged[Cdecl]<IntPtr, void>)GetProcAddress(_hIm, "?AddVarTblName@IH530SysResMgr@@SAXV?$CStringT@_WV?$StrTraitMFC_DLL@_WV?$ChTraitsCRT@_W@ATL@@@@@ATL@@@Z");
         _fnUpdateVar2Alias = (delegate* unmanaged[Cdecl]<IntPtr, int>)GetProcAddress(_hIm, "?UpdateVar2Alias@IH530SysResMgr@@SAHPAVCH530Var@@@Z");
@@ -272,20 +275,41 @@ public sealed unsafe partial class AutoshopEngine
                 "pack_hcpp" => HandlePackHcpp(args),
                 "create_project" => HandleCreateProject(args),
                 "inspect_project" => HandleInspectProject(args),
-                "upsert_enums" => HandleUpsertEnums(args),
-                "upsert_structs" => HandleUpsertStructs(args),
-                "upsert_variables" => HandleUpsertVariables(args),
-                "delete_variables" => HandleDeleteVariables(args),
-                "write_ladder_il" => HandleWriteLadderIl(args),
+                "upsert_enums" => HandleTransactionalAction("upsert_enums", args),
+                "upsert_structs" => HandleTransactionalAction("upsert_structs", args),
+                "upsert_variables" => HandleTransactionalAction("upsert_variables", args),
+                "read_variable_data_values" => HandleReadVariableDataValues(args),
+                "upsert_variable_data_values" => HandleTransactionalAction("upsert_variable_data_values", args),
+                "delete_variables" => HandleTransactionalAction("delete_variables", args),
+                "write_ladder_il" => HandleTransactionalAction("write_ladder_il", args),
+                "convert_ladder_inplace" => HandleTransactionalAction("convert_ladder_inplace", args),
+                IsolatedConversionRunner.RawActionName => HandleConvertLadderInplaceChild(args),
+                IsolatedTxNativeRunner.RawActionName => HandleTxNativeTasksChild(args),
+                IsolatedTxNativeRunner.RawOpsActionName => HandleTxOpsChild(args),
+                "capture_ladder" => HandleCaptureLadder(args),
+                "gui_probe" => HandleGuiProbe(args),
                 "read_pou" => HandleReadPou(args),
-                "upsert_st_pou" => HandleUpsertStPou(args),
-                "delete_pou" => HandleDeletePou(args),
-                "rename_pou" => HandleRenamePou(args),
-                "import_library" => HandleImportLibrary(args),
-                "configure_motion_axes" => HandleConfigureMotionAxes(args),
-                "configure_hardware" => HandleConfigureHardware(args),
+                "read_ladder_structure" => HandleReadLadderStructure(args),
+                IsolatedLdStructureRunner.RawActionName => HandleReadLadderStructureChild(args),
+                "read_modbus_mappings" => HandleReadModbusMappings(args),
+                "review_modbus_mappings" => HandleReviewModbusMappings(args),
+                "diagnose_ethercat" => HandleDiagnoseEtherCat(args),
+                "upsert_st_pou" => HandleTransactionalAction("upsert_st_pou", args),
+                "delete_pou" => HandleTransactionalAction("delete_pou", args),
+                "rename_pou" => HandleTransactionalAction("rename_pou", args),
+                "import_library" => HandleTransactionalAction("import_library", args),
+                "configure_motion_axes" => HandleTransactionalAction("configure_motion_axes", args),
+                "configure_hardware" => HandleTransactionalAction("configure_hardware", args),
+                "prepare_edit" => HandlePrepareEdit(args),
+                "apply_edit" => HandleApplyEdit(args),
+                "cancel_edit" => HandleCancelEdit(args),
+                "restore_backup" => HandleRestoreBackup(args),
                 "search_instructions" => HandleSearchInstructions(args),
                 "export_hmi_tags" => HandleExportHmiTags(args),
+                "export_hmi_variables" => HandleExportHmiVariables(args),
+                "diff_project" => HandleDiffProject(args),
+                "verify_project" => HandleVerifyProject(args),
+                "review_project" => HandleReviewProject(args),
                 "compile_project" => HandleCompileProject(args),
                 "build_project" => HandleBuildProject(args),
                 _ => new { ok = false, error = $"Unknown worker action '{action}'." }
@@ -293,13 +317,15 @@ public sealed unsafe partial class AutoshopEngine
         }
         catch (Exception ex)
         {
-            return new
+            var err = new JsonObject
             {
-                ok = false,
-                action,
-                error = ex.Message,
-                interceptedDialogs = InterceptedMessageBoxes.ToArray()
+                ["ok"] = false,
+                ["action"] = action,
+                ["error"] = ex.Message,
+                ["interceptedDialogs"] = JsonSerializer.SerializeToNode(InterceptedMessageBoxes.ToArray(), Program.WireJson)
             };
+            if (ex is ToolErrorException toolErr) err["code"] = toolErr.Code;
+            return err;
         }
         finally
         {
@@ -476,28 +502,66 @@ public sealed unsafe partial class AutoshopEngine
         bool? packOverride = GetNullableBool(args, "packHcpp");
         string? initialMainIl = GetStr(args, "mainLadderIl");
 
+        // Task book §3.4(3): create_project (writeMode=newProject) only creates into a target that does
+        // not exist or is empty. It is never a channel for overwriting an existing source project.
+        NewProjectTargetProbe target = NewProjectTargetRules.Probe(projectPath);
+        if (!target.IsClear)
+        {
+            var existing = new JsonArray();
+            foreach (string p in target.ExistingPaths()) existing.Add(p);
+            return new JsonObject
+            {
+                ["ok"] = false,
+                ["code"] = TransactionCodes.OutputExists,
+                ["error"] = $"OUTPUT_EXISTS: create_project (writeMode=newProject) only creates into a new or empty target, but '{target.TargetDir}' already contains project content ({string.Join("; ", target.ExistingPaths())}). Nothing was created. Use the transactional edit tools (or build_project with confirm=true) for an existing project, or choose a new project path.",
+                ["tool"] = "create_project",
+                ["writeMode"] = "newProject",
+                ["target"] = new JsonObject
+                {
+                    ["projectPath"] = target.InputPath,
+                    ["targetDir"] = target.TargetDir,
+                    ["targetFileExists"] = target.TargetFileExists,
+                    ["targetDirExists"] = target.TargetDirExists,
+                    ["targetDirEmpty"] = target.TargetDirEmpty,
+                    ["workDirExists"] = target.WorkDirExists,
+                    ["workDirEmpty"] = target.WorkDirEmpty,
+                    ["existingPaths"] = existing
+                },
+                ["sourceUntouched"] = true
+            };
+        }
+
         PlcModelDescriptor model = HcpProjectXml.ResolveModel(AutoShopDir, requestedModel);
         ProjectWorkspaceContext ws = HcppContainer.ResolveWorkspace(projectPath, isCreate: true, packHcppOverride: packOverride);
 
         CreateCleanProjectOnDisk(ws, model, description, initialMainIl);
         HcppPackSummary? packed = ws.CommitIfNeeded();
 
-        return new
+        return new JsonObject
         {
-            ok = true,
-            projectName = ws.ProjectName,
-            hcpPath = ws.HcpPath,
-            projectDir = ws.ProjectDir,
-            hcppPath = packed?.HcppPath,
-            hcppSize = packed?.FileSize,
-            model = new
+            ["ok"] = true,
+            ["writeMode"] = "newProject",
+            ["declaredScope"] = new JsonObject
             {
-                requested = requestedModel,
-                resolvedAlias = model.DisplayAlias,
-                gcmModal = model.GcmModal,
-                hardwareFile = model.HardwareFile,
-                architecture = model.IsH530Architecture ? "H530" : "H123U",
-                capabilitySteps = model.DefaultCapabilitySteps
+                ["kind"] = "newProject",
+                ["targetDir"] = ws.ProjectDir,
+                ["hcpPath"] = ws.HcpPath,
+                ["hcppPath"] = packed?.HcppPath,
+                ["preExistingContent"] = false
+            },
+            ["projectName"] = ws.ProjectName,
+            ["hcpPath"] = ws.HcpPath,
+            ["projectDir"] = ws.ProjectDir,
+            ["hcppPath"] = packed?.HcppPath,
+            ["hcppSize"] = packed?.FileSize,
+            ["model"] = new JsonObject
+            {
+                ["requested"] = requestedModel,
+                ["resolvedAlias"] = model.DisplayAlias,
+                ["gcmModal"] = model.GcmModal,
+                ["hardwareFile"] = model.HardwareFile,
+                ["architecture"] = model.IsH530Architecture ? "H530" : "H123U",
+                ["capabilitySteps"] = model.DefaultCapabilitySteps
             }
         };
     }
@@ -538,8 +602,19 @@ public sealed unsafe partial class AutoshopEngine
         else if (!model.IsH530Architecture && !File.Exists(devPath))
             File.WriteAllBytes(devPath, DefaultH123UDeviceTableBytes);
 
-        IntPtr pMonObj = ((delegate* unmanaged[Thiscall]<IntPtr, IntPtr>)GetVSlot(_elemMgr, 25))(_elemMgr);
-        if (pMonObj != IntPtr.Zero) BaseDataSave(pMonObj, monPath);
+        if (model.IsH530Architecture)
+        {
+            // H530 monitor tables use the CH530ElemMonItem serialization. Slot 25 of the element
+            // manager only produces the legacy H123U CElemMonItem object, which makes AutoShop
+            // fail/crash when the default monitor table (变量监控表 -> MAIN) is opened, so write
+            // the native H530 empty-table payload instead.
+            File.WriteAllBytes(monPath, ProjectDefaultAssets.H530DefaultMainMon);
+        }
+        else
+        {
+            IntPtr pMonObj = ((delegate* unmanaged[Thiscall]<IntPtr, IntPtr>)GetVSlot(_elemMgr, 25))(_elemMgr);
+            if (pMonObj != IntPtr.Zero) BaseDataSave(pMonObj, monPath);
+        }
         IntPtr pPortObj = ((delegate* unmanaged[Thiscall]<IntPtr, IntPtr>)GetVSlot(_elemMgr, 22))(_elemMgr);
         if (pPortObj != IntPtr.Zero) BaseDataSave(pPortObj, portPath);
 
@@ -587,6 +662,9 @@ public sealed unsafe partial class AutoshopEngine
             CommitH530GlobalVarTable(pGvt, Path.Combine(ws.ProjectDir, "MainVar.gvt"));
         }
 
+        if (model.IsH530Architecture)
+            CopySystemLibraryFilesToProject(ws.ProjectDir);
+
         // Write clean encrypted .hcp with current AutoShop version history so V4.12 opens cleanly with zero lower-version backup warning
         XDocument hcpDoc = HcpProjectXml.CreateCleanProjectDocument(model, description, AutoShopVersion, projectName: ws.ProjectName);
         HcpProjectXml.SaveHcp(hcpDoc, ws.HcpPath);
@@ -601,6 +679,37 @@ public sealed unsafe partial class AutoshopEngine
         ConvertIlAndSaveLd(ws, hcpDoc, model.IsH530Architecture, Path.Combine(ws.ProjectDir, "MAIN.LD"), mainIl);
     }
 
+    // Copy the system library artifacts registered in .hcp (see HcpProjectXml.H530SystemLibraryFiles) into the new
+    // project folder so it matches the layout of IDE-created projects. Best-effort: records alone are enough for the
+    // headless compiler; missing source folders are skipped silently.
+    private void CopySystemLibraryFilesToProject(string projectDir)
+    {
+        string[] sourceDirs =
+        {
+            Path.Combine(AutoShopDir, "UpLoad"),
+            Path.Combine(AutoShopDir, "临时工程"),
+        };
+        foreach (var lib in HcpProjectXml.H530SystemLibraryFiles)
+        {
+            string dest = Path.Combine(projectDir, lib.FileName);
+            if (File.Exists(dest)) continue;
+            foreach (string dir in sourceDirs)
+            {
+                string src = Path.Combine(dir, lib.FileName);
+                if (!File.Exists(src)) continue;
+                try
+                {
+                    File.Copy(src, dest, overwrite: false);
+                    break;
+                }
+                catch
+                {
+                    // Locked or unreadable source (e.g. IDE temp project in use) - fall through to next candidate.
+                }
+            }
+        }
+    }
+
     // =========================================================================
     // 4. INSPECT PROJECT
     // =========================================================================
@@ -609,7 +718,7 @@ public sealed unsafe partial class AutoshopEngine
     {
         string projectPath = RequireStr(args, "projectPath");
         bool includeCode = GetBool(args, "includePouSource", defaultValue: true);
-        ProjectWorkspaceContext ws = HcppContainer.ResolveWorkspace(projectPath, isCreate: false, packHcppOverride: false);
+        ProjectWorkspaceContext ws = HcppContainer.ResolveReadOnly(projectPath);
 
         XDocument doc = HcpProjectXml.LoadHcp(ws.HcpPath);
         bool isH530 = HcpProjectXml.IsH530Document(doc);
@@ -727,6 +836,7 @@ public sealed unsafe partial class AutoshopEngine
         return new
         {
             ok = true,
+            snapshotPath = ws.SnapshotPath, snapshotUtc = ws.SnapshotUtc, warning = ws.SnapshotWarning,
             projectName = ws.ProjectName,
             hcpPath = ws.HcpPath,
             projectDir = ws.ProjectDir,
@@ -767,6 +877,9 @@ public sealed unsafe partial class AutoshopEngine
 
         using var session = OpenProjectSession(ws, doc, isH530: true);
         var savedNames = new List<string>();
+        // AutoShop 4.12 .stru has no member default-value field: any non-empty member initValue is
+        // accepted for caller compatibility but not persisted; report each ignored value in warnings.
+        List<string> ignoredInitValueWarnings = StructMemberInitValuePolicy.CollectWarnings(structsElem);
 
         foreach (JsonElement stItem in structsElem.EnumerateArray())
         {
@@ -785,14 +898,14 @@ public sealed unsafe partial class AutoshopEngine
             {
                 string mName = RequireStr(m, "name");
                 string mType = NormalizeInovanceDataType(GetStr(m, "dataType") ?? "INT");
-                string initVal = NormalizeBoolInitValue(mType, GetStr(m, "initValue") ?? "");
+                // Pass an empty initVal: the native .stru writer has no field for a member default.
                 string comment = GetStr(m, "comment") ?? "";
-                AddUdMember(pStru, idx++, mName, mType, fbVarKind: -1, initVal, comment);
+                AddUdMember(pStru, idx++, mName, mType, fbVarKind: -1, initVal: "", comment);
             }
 
-            if (_fnOnAddUdType != null)
-                _fnOnAddUdType(MakeByValCStringW(structName));
-
+            // 不调用 IH530SysResMgr::OnAddUDType：在已有 UD 类型（结构体）的工程上该 native 调用
+            // 以 0xC0000005 崩溃（真实 H6U 工程 0/1/2 成员、中文/ASCII 名必现）；结构体已由
+            // BaseDataSave 落盘并在 .hcp 注册，后续进程按 .stru 读取与编译均正常。
             string struFile = structName + ".stru";
             string struPath = Path.Combine(ws.ProjectDir, struFile);
             if (!BaseDataSave(pStru, struPath))
@@ -811,13 +924,31 @@ public sealed unsafe partial class AutoshopEngine
             hcpPath = ws.HcpPath,
             hcppPath = packed?.HcppPath,
             upsertedStructCount = savedNames.Count,
-            structs = savedNames
+            structs = savedNames,
+            warnings = ignoredInitValueWarnings
         };
     }
 
     // =========================================================================
     // 6. UPSERT VARIABLES / SYMBOLS (UNIFIED H530 MainVar.gvt + FBI & H123U VarList.gdt)
     // =========================================================================
+
+    // Native GetVarByName returns null for a few valid global names (observed with i16/i32); scan the
+    // target table so an update modifies the existing variable instead of appending a duplicate.
+    private IntPtr FindVarInTableByName(IntPtr pGvt, string name)
+    {
+        IntPtr pInfo = pGvt + 0x34;
+        int cnt = ((delegate* unmanaged[Thiscall]<IntPtr, int>)GetVSlot(pInfo, 1))(pInfo);
+        for (int i = 0; i < cnt; i++)
+        {
+            IntPtr pVi = ((delegate* unmanaged[Thiscall]<IntPtr, int, IntPtr>)GetVSlot(pInfo, 2))(pInfo, i);
+            if (pVi == IntPtr.Zero) continue;
+            string existingName = RawVarInfoStr(pVi, 1);
+            if (string.Equals(existingName, name, StringComparison.OrdinalIgnoreCase))
+                return pVi - 0x04;
+        }
+        return IntPtr.Zero;
+    }
 
     private object HandleUpsertVariables(JsonElement args)
     {
@@ -899,6 +1030,8 @@ public sealed unsafe partial class AutoshopEngine
 
                 IntPtr pGvt = GetOrLoadTable(tblName);
                 IntPtr pV = _fnGetVarByName != null ? _fnGetVarByName(MakeByValCStringW(vName)) : IntPtr.Zero;
+                if (pV == IntPtr.Zero)
+                    pV = FindVarInTableByName(pGvt, vName);
                 if (pV == IntPtr.Zero)
                 {
                     pV = _fnAddVar2Table(MakeByValCStringW(vName), MakeByValCStringW(vType), pGvt);
@@ -1053,7 +1186,7 @@ public sealed unsafe partial class AutoshopEngine
             if (!isH530)
                 throw new InvalidOperationException($"Ladder {pouKind} blocks are only supported on H530-architecture PLCs (H5U / Easy500 / Easy300 / ITU7000).");
             JsonElement? paramArr = args.TryGetProperty("parameters", out var pA) ? pA : (args.TryGetProperty("variables", out var vA) ? vA : null);
-            return UpsertH530FunctionOrFbCore(ws, doc, stem, pouKind, language: "LD", stCode: null, ladderIl: combinedIl, parametersArr: paramArr);
+            return UpsertH530FunctionOrFbCore(ws, doc, stem, pouKind, language: "LD", stCode: null, ladderIl: combinedIl, parametersArr: paramArr, allowReplaceParameters: GetBool(args, "replaceParameters", defaultValue: false));
         }
 
         bool isMain = pouKind == "MAIN" || stem.Equals("MAIN", StringComparison.OrdinalIgnoreCase);
@@ -1110,7 +1243,7 @@ public sealed unsafe partial class AutoshopEngine
         string projectPath = RequireStr(args, "projectPath");
         string pouName = RequireStr(args, "pouName").Trim();
 
-        ProjectWorkspaceContext ws = HcppContainer.ResolveWorkspace(projectPath, isCreate: false, packHcppOverride: false);
+        ProjectWorkspaceContext ws = HcppContainer.ResolveReadOnly(projectPath);
         XDocument doc = HcpProjectXml.LoadHcp(ws.HcpPath);
         bool isH530 = HcpProjectXml.IsH530Document(doc);
 
@@ -1131,6 +1264,7 @@ public sealed unsafe partial class AutoshopEngine
             return new
             {
                 ok = true,
+                snapshotPath = ws.SnapshotPath, snapshotUtc = ws.SnapshotUtc, warning = ws.SnapshotWarning,
                 pouName = rec.Caption,
                 fileName = rec.FileName,
                 language = "LD",
@@ -1147,6 +1281,7 @@ public sealed unsafe partial class AutoshopEngine
             return new
             {
                 ok = true,
+                snapshotPath = ws.SnapshotPath, snapshotUtc = ws.SnapshotUtc, warning = ws.SnapshotWarning,
                 pouName = rec.Caption,
                 fileName = rec.FileName,
                 language = "ST",
@@ -1162,6 +1297,7 @@ public sealed unsafe partial class AutoshopEngine
             return new
             {
                 ok = true,
+                snapshotPath = ws.SnapshotPath, snapshotUtc = ws.SnapshotUtc, warning = ws.SnapshotWarning,
                 pouName = rec.Caption,
                 fileName = rec.FileName,
                 language = rec.FileType == 81 ? "ST" : "LD",
@@ -1175,6 +1311,7 @@ public sealed unsafe partial class AutoshopEngine
             return new
             {
                 ok = true,
+                snapshotPath = ws.SnapshotPath, snapshotUtc = ws.SnapshotUtc, warning = ws.SnapshotWarning,
                 pouName = rec.Caption,
                 fileName = rec.FileName,
                 language = rec.FileType == 82 ? "ST" : "LD",
@@ -1188,6 +1325,7 @@ public sealed unsafe partial class AutoshopEngine
             return new
             {
                 ok = true,
+                snapshotPath = ws.SnapshotPath, snapshotUtc = ws.SnapshotUtc, warning = ws.SnapshotWarning,
                 pouName = rec.Caption,
                 fileName = rec.FileName,
                 kind = "ENUM",
@@ -1200,6 +1338,7 @@ public sealed unsafe partial class AutoshopEngine
             return new
             {
                 ok = true,
+                snapshotPath = ws.SnapshotPath, snapshotUtc = ws.SnapshotUtc, warning = ws.SnapshotWarning,
                 pouName = rec.Caption,
                 fileName = rec.FileName,
                 kind = "STRUCT",
@@ -1224,7 +1363,13 @@ public sealed unsafe partial class AutoshopEngine
             stem.StartsWith("FC_", StringComparison.OrdinalIgnoreCase) ? "FC" :
             stem.StartsWith("INT_", StringComparison.OrdinalIgnoreCase) ? "INT" : "SBR"
         )).Trim().ToUpperInvariant();
-        string code = NormalizeCrLf(RequireStr(args, "code"));
+        string rawCode = RequireStr(args, "code");
+        var nulAt = StTextNormalization.FindNul(rawCode);
+        if (nulAt.HasValue)
+            throw new ToolErrorException(TransactionCodes.InvalidArgument,
+                $"INVALID_ARGUMENT: ST code contains a NUL character (U+0000) at line {nulAt.Value.Line}, column {nulAt.Value.Column}. " +
+                "AutoShop's ST compiler silently truncates code at NUL without reporting an error, so the code was rejected and the project was left unchanged. Remove the NUL character and retry.");
+        string code = NormalizeCrLf(rawCode);
         bool? packOverride = GetNullableBool(args, "packHcpp");
 
         ProjectWorkspaceContext ws = HcppContainer.ResolveWorkspace(projectPath, isCreate: false, packHcppOverride: packOverride);
@@ -1235,12 +1380,21 @@ public sealed unsafe partial class AutoshopEngine
         if (pouKind is "FB" or "FC")
         {
             JsonElement? paramArr = args.TryGetProperty("parameters", out var pA) ? pA : (args.TryGetProperty("variables", out var vA) ? vA : null);
-            return UpsertH530FunctionOrFbCore(ws, doc, stem, pouKind, language: "ST", stCode: code, ladderIl: null, parametersArr: paramArr);
+            return UpsertH530FunctionOrFbCore(ws, doc, stem, pouKind, language: "ST", stCode: code, ladderIl: null, parametersArr: paramArr, allowReplaceParameters: GetBool(args, "replaceParameters", defaultValue: false));
         }
 
         using var session = OpenProjectSession(ws, doc, isH530: true);
         string stFile = stem + ".ST";
         string stPath = Path.Combine(ws.ProjectDir, stFile);
+        string? beforeSha256 = ComputePouFileSha256OrNull(stPath);
+        HcpFileRecord? priorMain = pouKind == "SBR" &&
+            string.Equals(stem, "MAIN", StringComparison.OrdinalIgnoreCase)
+            ? HcpProjectXml.GetFileRecords(doc).FirstOrDefault(r => r.ProgType == 0)
+            : null;
+        string? priorMainSha256 = priorMain != null &&
+            !string.Equals(priorMain.FileName, stFile, StringComparison.OrdinalIgnoreCase)
+            ? ComputePouFileSha256OrNull(Path.Combine(ws.ProjectDir, priorMain.FileName))
+            : null;
         IntPtr pSt = CreateSTData();
         TextDataSetText(pSt, code);
         if (!BaseDataSave(pSt, stPath))
@@ -1262,6 +1416,18 @@ public sealed unsafe partial class AutoshopEngine
             rec = HcpProjectXml.UpsertFileNode(doc, fileType: 80, progType: 1, caption: stem, fileName: stFile);
         }
 
+        string? replacedFile = null;
+        string? replacedFileBeforeSha256 = null;
+        if (!isInt && rec.ProgType == 0 && priorMain != null &&
+            !string.Equals(priorMain.FileName, stFile, StringComparison.OrdinalIgnoreCase))
+        {
+            string oldMainPath = Path.Combine(ws.ProjectDir, priorMain.FileName);
+            if (File.Exists(oldMainPath))
+                File.Delete(oldMainPath);
+            replacedFile = priorMain.FileName;
+            replacedFileBeforeSha256 = priorMainSha256;
+        }
+
         HcpProjectXml.SaveHcp(doc, ws.HcpPath);
         HcppPackSummary? packedSt = ws.CommitIfNeeded();
 
@@ -1270,12 +1436,26 @@ public sealed unsafe partial class AutoshopEngine
             ok = true,
             pouName = stem,
             pouKind = isInt ? "INT" : "SBR",
+            isMainProgram = !isInt && rec.ProgType == 0,
             interruptEventId = resolvedIntEventId,
             timerMs = resolvedTimerMs,
             fileName = stFile,
             filePath = stPath,
             pouId = rec.PouId,
             sizeBytes = new FileInfo(stPath).Length,
+            pouFileBeforeSha256 = beforeSha256,
+            pouFileAfterSha256 = ComputePouFileSha256OrNull(stPath),
+            replacedFile,
+            replacedFileBeforeSha256 = replacedFileBeforeSha256,
+            hcpNode = new
+            {
+                id = rec.Id,
+                fileType = rec.FileType,
+                progType = rec.ProgType,
+                caption = rec.Caption,
+                fileName = rec.FileName,
+                pouId = rec.PouId
+            },
             hcpPath = ws.HcpPath,
             hcppPath = packedSt?.HcppPath
         };
@@ -1321,19 +1501,126 @@ public sealed unsafe partial class AutoshopEngine
     private object HandleCompileProject(JsonElement args)
     {
         string projectPath = RequireStr(args, "projectPath");
-        bool? packOverride = GetNullableBool(args, "packHcpp");
+        // The legacy packHcpp argument is accepted for caller compatibility but has no effect:
+        // compilation runs in a temp shadow copy (AutoPackHcpp=false) and the source project or
+        // archive is never repacked here (the response always reports hcppPath=null).
+        bool keepArtifacts = GetBool(args, "keepArtifacts", defaultValue: false);
+        string artifactFolder = CompileArtifactPolicy.DefaultArtifactFolder;
+        if (keepArtifacts &&
+            !CompileArtifactPolicy.TryNormalizeFolderName(GetStr(args, "artifactFolder"), out artifactFolder, out string? folderError))
+            throw new ToolErrorException(TransactionCodes.InvalidArgument, folderError!);
 
-        ProjectWorkspaceContext ws = HcppContainer.ResolveWorkspace(projectPath, isCreate: false, packHcppOverride: packOverride);
-        object compileRes = RunNativeCompileCore(ws);
-        return compileRes;
+        ProjectWorkspaceContext ws = HcppContainer.ResolveWorkspace(projectPath, isCreate: false, packHcppOverride: false);
+        string shadowDir = Path.Combine(Path.GetTempPath(), "InovanceAutoshopCompileShadow_" + Guid.NewGuid().ToString("N"));
+        string oldCwd = Directory.GetCurrentDirectory();
+        try
+        {
+            CopyProjectForShadowCompile(ws.ProjectDir, shadowDir, artifactFolder);
+            string shadowHcp = Path.Combine(shadowDir, Path.GetFileName(ws.HcpPath));
+            var shadowWs = new ProjectWorkspaceContext
+            {
+                HcpPath = shadowHcp,
+                ProjectDir = shadowDir,
+                ProjectName = ws.ProjectName,
+                SourceHcppPath = null,
+                AutoPackHcpp = false
+            };
+            object compileRes = RunNativeCompileCore(shadowWs);
+            var node = JsonSerializer.SerializeToNode(compileRes, Program.WireJson) as JsonObject;
+            if (node != null)
+            {
+                node["hcpPath"] = ws.HcpPath;
+                node["hcppPath"] = null;
+                if (keepArtifacts) AttachKeptArtifacts(node, ws.ProjectDir, shadowDir, artifactFolder);
+                return node;
+            }
+            return compileRes;
+        }
+        finally
+        {
+            try { Directory.SetCurrentDirectory(oldCwd); } catch { }
+            try { if (Directory.Exists(shadowDir)) Directory.Delete(shadowDir, recursive: true); } catch { }
+        }
+    }
+
+    // Copies compiler outputs produced in the shadow directory into <projectDir>\<artifactFolder>\
+    // (default B_AI) so nothing is scattered into the project root. Existing files inside that folder
+    // are backed up to artifact-backups first; the result carries keptArtifacts + artifactManifest.
+    private static void AttachKeptArtifacts(JsonObject node, string projectDir, string shadowDir, string artifactFolder)
+    {
+        bool compileOk = node["ok"] is JsonValue okValue && okValue.TryGetValue<bool>(out bool okFlag) && okFlag;
+        node["keepArtifacts"] = true;
+        node["artifactFolder"] = artifactFolder;
+        if (!compileOk)
+        {
+            node["keptArtifacts"] = new JsonArray();
+            node["keepArtifactsSkipped"] = "compile_failed: artifacts are only kept when the native compile succeeds.";
+            return;
+        }
+
+        string artifactDir = Path.Combine(projectDir, artifactFolder);
+        var store = new TransactionStore();
+        var records = new List<ArtifactWriteRecord>();
+        var kept = new JsonArray();
+        foreach (string rel in CompileArtifactPolicy.CollectArtifactRelativePaths(shadowDir))
+        {
+            string source = Path.Combine(shadowDir, rel.Replace('/', Path.DirectorySeparatorChar));
+            string target = Path.Combine(artifactDir, rel.Replace('/', Path.DirectorySeparatorChar));
+            ArtifactWriteResult write = ArtifactOutputs.WriteBytes(store, target, File.ReadAllBytes(source), overwrite: true);
+            if (!write.Ok)
+            {
+                node["ok"] = false;
+                node["code"] = write.Code;
+                node["error"] = write.Error;
+                node["artifactDir"] = artifactDir;
+                node["keptArtifacts"] = kept;
+                node["failedArtifact"] = rel;
+                node["artifactManifest"] = ArtifactOutputs.BuildManifest(records, allowInsideProject: true);
+                return;
+            }
+            ArtifactWriteRecord rec = write.Record;
+            records.Add(rec);
+            var item = new JsonObject
+            {
+                ["relativePath"] = rel,
+                ["path"] = rec.Path,
+                ["sizeBytes"] = rec.SizeBytes,
+                ["sha256"] = rec.Sha256,
+                ["overwritten"] = rec.Overwritten
+            };
+            if (rec.Overwritten)
+            {
+                item["backupId"] = rec.BackupId;
+                item["backupPath"] = rec.BackupPath;
+                item["sha256Before"] = rec.Sha256Before;
+            }
+            kept.Add(item);
+        }
+        string artifactLogPath = store.WriteCommitLog("artifact", new
+        {
+            kind = "compile-keep-artifacts",
+            tool = "compile_project",
+            artifactFolder,
+            artifactDir,
+            records,
+            writtenUtc = DateTime.UtcNow.ToString("o")
+        });
+        node["artifactDir"] = artifactDir;
+        node["keptArtifacts"] = kept;
+        node["artifactManifest"] = ArtifactOutputs.BuildManifest(records, allowInsideProject: true);
+        node["artifactLogPath"] = artifactLogPath;
     }
 
     private object RunNativeCompileCore(ProjectWorkspaceContext ws)
     {
+        string[] outputs = { "Output.prg", "userprog.prg" };
+        foreach (string name in outputs)
+            File.Delete(Path.Combine(ws.ProjectDir, name));
         var sw = Stopwatch.StartNew();
         XDocument doc = HcpProjectXml.LoadHcp(ws.HcpPath);
         bool isH530 = HcpProjectXml.IsH530Document(doc);
 
+        if (isH530) RegisterStModelSeries(doc.Root?.Element("GCMModal")?.Value.Trim());
         using var session = OpenProjectSession(ws, doc, isH530);
         Directory.CreateDirectory(Path.Combine(ws.ProjectDir, "Compile"));
         Directory.SetCurrentDirectory(ws.ProjectDir);
@@ -1397,10 +1684,10 @@ public sealed unsafe partial class AutoshopEngine
             .Select(x => new { relativePath = x.Rel, sizeBytes = new FileInfo(x.Full).Length })
             .ToList();
 
-        bool hasPrgArtifact = artifacts.Any(a => a.relativePath.EndsWith(".prg", StringComparison.OrdinalIgnoreCase) && a.sizeBytes > 0);
+        bool hasPrgArtifact = artifacts.Any(a => outputs.Contains(a.relativePath, StringComparer.OrdinalIgnoreCase) && a.sizeBytes > 0);
         bool ok = !hasError && errorCount == 0 && hasPrgArtifact;
 
-        HcppPackSummary? packed = ws.CommitIfNeeded();
+        HcppPackSummary? packed = ok ? ws.CommitIfNeeded() : null;
 
         return new
         {
@@ -1433,7 +1720,89 @@ public sealed unsafe partial class AutoshopEngine
         string description = GetStr(args, "description") ?? "";
         bool? packOverride = GetNullableBool(args, "packHcpp");
         bool compile = GetBool(args, "compile", defaultValue: true);
+        bool confirm = LegacyCompatPolicy.ResolveConfirm(
+            "build_project", LegacyCompatPolicy.ParseConfirmArgument(args), LegacyCompatPolicy.IsConfirmCompatEnabled());
+        var buildWarnings = new List<string>();
 
+        // Task book §3.4(4): build_project rebuilds its target from scratch (writeMode=buildOutput).
+        // An existing target is never overwritten silently: confirm=true is required and a full backup
+        // of the existing project is taken before anything is written; replaced files are listed.
+        var txStore = new TransactionStore();
+        NewProjectTargetProbe buildTarget = NewProjectTargetRules.Probe(projectPath);
+        bool preExistingProject = !buildTarget.IsClear;
+        BackupManifest? preBuildBackup = null;
+        TransactionProjectScope? buildScope = null;
+        if (preExistingProject)
+        {
+            var existingPaths = new JsonArray();
+            foreach (string p in buildTarget.ExistingPaths()) existingPaths.Add(p);
+            var targetNode = new JsonObject
+            {
+                ["projectPath"] = buildTarget.InputPath,
+                ["targetDir"] = buildTarget.TargetDir,
+                ["existingPaths"] = existingPaths
+            };
+            if (!confirm)
+            {
+                return new JsonObject
+                {
+                    ["ok"] = false,
+                    ["code"] = TransactionCodes.ConfirmRequired,
+                    ["error"] = $"CONFIRM_REQUIRED: build_project (writeMode=buildOutput) rebuilds '{buildTarget.TargetDir}' from scratch and would overwrite the existing project content ({string.Join("; ", buildTarget.ExistingPaths())}). Nothing was written. Pass confirm=true to proceed (a full backup of the existing project is created first; its id/path and the replaced files are returned), or use prepare_edit/apply_edit for an existing project.",
+                    ["tool"] = "build_project",
+                    ["writeMode"] = "buildOutput",
+                    ["requiresConfirm"] = true,
+                    ["target"] = targetNode,
+                    ["sourceUntouched"] = true
+                };
+            }
+            try
+            {
+                // Back up exactly the transaction scope of the target: the manifest ProjectDir then equals
+                // the scope root restore_backup resolves from the same projectPath (.hcpp: parent dir that
+                // holds the archive plus "<stem>_project/"; .hcp/directory: the project dir). A directory
+                // target that is not a project yet falls back to a plain directory backup.
+                try { buildScope = TransactionScopeRules.Resolve(buildTarget.InputPath); }
+                catch (TransactionException)
+                {
+                    if (buildTarget.Kind == "hcpp")
+                    {
+                        buildScope = new TransactionProjectScope
+                        {
+                            InputPath = buildTarget.InputPath,
+                            RootDir = Path.GetDirectoryName(buildTarget.InputPath) ?? "",
+                            Kind = "hcpp",
+                            HcppFileName = Path.GetFileName(buildTarget.InputPath),
+                            ScopePrefix = Path.GetFileNameWithoutExtension(buildTarget.InputPath) + "_project/"
+                        };
+                    }
+                }
+                string backupAnchor = buildScope?.RootDir ?? buildTarget.TargetDir;
+                string backupRoot = txStore.ResolveBackupRoot(GetStr(args, "backupRoot"), backupAnchor);
+                if (buildScope != null)
+                    preBuildBackup = ProjectBackupStore.CreateScope(backupRoot, buildScope, "pre-build-overwrite", "build_project");
+                else if (Directory.Exists(buildTarget.TargetDir))
+                    preBuildBackup = ProjectBackupStore.Create(backupRoot, buildTarget.TargetDir, null, "pre-build-overwrite", "build_project");
+            }
+            catch (TransactionException tex)
+            {
+                return new JsonObject
+                {
+                    ["ok"] = false,
+                    ["code"] = tex.Code,
+                    ["error"] = tex.Message,
+                    ["tool"] = "build_project",
+                    ["writeMode"] = "buildOutput",
+                    ["target"] = targetNode,
+                    ["sourceUntouched"] = true
+                };
+            }
+        }
+
+        // A failed rebuild of an existing project must roll back to the pre-build backup instead of
+        // leaving a half-built target behind (task book §3.1/§3.5).
+        try
+        {
         PlcModelDescriptor model = HcpProjectXml.ResolveModel(AutoShopDir, requestedModel);
         // Defer .hcpp packing until the end of the full build + compile pipeline
         ProjectWorkspaceContext ws = HcppContainer.ResolveWorkspace(projectPath, isCreate: true, packHcppOverride: packOverride);
@@ -1511,7 +1880,16 @@ public sealed unsafe partial class AutoshopEngine
                 packHcpp = false,
                 structs = structsElem
             }, Program.WireJson));
-            HandleUpsertStructs(sDoc.RootElement);
+            object structResult = HandleUpsertStructs(sDoc.RootElement);
+            if (JsonSerializer.SerializeToNode(structResult, Program.WireJson) is JsonObject structObj &&
+                structObj["warnings"] is JsonArray structWarnings)
+            {
+                foreach (JsonNode? item in structWarnings)
+                {
+                    if (item is JsonValue val && val.TryGetValue<string>(out string? warning) && !string.IsNullOrWhiteSpace(warning))
+                        buildWarnings.Add(warning);
+                }
+            }
         }
 
         // 2. Functions (.FC) & Function Blocks (.FB) first (both ST & LD) so instances & calls resolve immediately!
@@ -1597,27 +1975,213 @@ public sealed unsafe partial class AutoshopEngine
         }
 
         // 6. Native Compile + Pack .hcpp
+        object rawResult;
+        bool compileFailed = false;
         if (compile)
         {
             object compResult = RunNativeCompileCore(ws);
-            if (hmiExportSummary != null)
+            JsonObject compNode = JsonSerializer.SerializeToNode(compResult, Program.WireJson) as JsonObject
+                ?? new JsonObject { ["ok"] = true, ["compile"] = JsonSerializer.SerializeToNode(compResult, Program.WireJson) };
+            bool compOk = true;
+            if (compNode.TryGetPropertyValue("ok", out JsonNode? okNode) &&
+                okNode is JsonValue okValue && okValue.TryGetValue<bool>(out bool okFlag))
+                compOk = okFlag;
+            compileFailed = !compOk;
+            rawResult = hmiExportSummary != null
+                ? new JsonObject
+                {
+                    ["compile"] = compNode.DeepClone(),
+                    ["hmiExport"] = JsonSerializer.SerializeToNode(hmiExportSummary, Program.WireJson),
+                    ["ok"] = compOk
+                }
+                : compNode;
+        }
+        else
+        {
+            CleanupTempXmlFiles(ws.ProjectDir);
+            HcppPackSummary? packed = ws.CommitIfNeeded();
+            rawResult = new
             {
-                return new { compile = compResult, hmiExport = hmiExportSummary, ok = true };
-            }
-            return compResult;
+                ok = true,
+                projectName = ws.ProjectName,
+                hcpPath = ws.HcpPath,
+                hcppPath = packed?.HcppPath,
+                hcppSize = packed?.FileSize,
+                hmiExport = hmiExportSummary
+            };
         }
 
-        CleanupTempXmlFiles(ws.ProjectDir);
-        HcppPackSummary? packed = ws.CommitIfNeeded();
-        return new
+        // Native compile failure is reported as ok=false in a returned object (not by throwing), so it
+        // needs the same rollback as the exception path when an existing target was rebuilt.
+        if (compileFailed && preExistingProject && preBuildBackup != null)
         {
-            ok = true,
-            projectName = ws.ProjectName,
-            hcpPath = ws.HcpPath,
-            hcppPath = packed?.HcppPath,
-            hcppSize = packed?.FileSize,
-            hmiExport = hmiExportSummary
+            bool rolledBack = TryRollbackBuild(buildScope, buildTarget.TargetDir, preBuildBackup, out string? rbError);
+            string rollbackCode = rolledBack ? TransactionCodes.ApplyFailedRolledBack : TransactionCodes.ApplyFailedRollbackFailed;
+            string rollbackMessage = rolledBack
+                ? $"{rollbackCode}: native compile failed; the existing target was restored from pre-build backup '{preBuildBackup.BackupId}'."
+                : $"{rollbackCode}: native compile failed and automatic rollback also failed ({rbError}). Restore backup '{preBuildBackup.BackupId}' at '{preBuildBackup.BackupPath}' manually.";
+            var failure = new JsonObject
+            {
+                ["ok"] = false,
+                ["code"] = rollbackCode,
+                ["error"] = rollbackMessage,
+                ["tool"] = "build_project",
+                ["writeMode"] = "buildOutput",
+                ["target"] = new JsonObject
+                {
+                    ["projectPath"] = buildTarget.InputPath,
+                    ["targetDir"] = buildTarget.TargetDir
+                },
+                ["backupId"] = preBuildBackup.BackupId,
+                ["backupPath"] = preBuildBackup.BackupPath,
+                ["rolledBack"] = rolledBack,
+                ["rollbackAvailable"] = true,
+                ["preExistingProject"] = true
+            };
+            if (buildWarnings.Count > 0)
+                failure["warnings"] = TxStrArray(buildWarnings);
+            if (rawResult is JsonObject rawObj)
+            {
+                if (rawObj.TryGetPropertyValue("compile", out JsonNode? compileNode) && compileNode != null)
+                    failure["compile"] = compileNode.DeepClone();
+                else
+                    failure["compile"] = rawObj.DeepClone();
+                if (rawObj.TryGetPropertyValue("hmiExport", out JsonNode? hmiNode) && hmiNode != null)
+                    failure["hmiExport"] = hmiNode.DeepClone();
+            }
+            return failure;
+        }
+        JsonObject buildResult = AttachBuildOutputDeclaration(rawResult, ws, buildTarget, preExistingProject, preBuildBackup);
+        buildResult["warnings"] = TxStrArray(buildWarnings);
+        return buildResult;
+        }
+        catch (Exception ex) when (preExistingProject && preBuildBackup != null)
+        {
+            bool rolledBack = TryRollbackBuild(buildScope, buildTarget.TargetDir, preBuildBackup, out string? rbError);
+            string rollbackCode = rolledBack ? TransactionCodes.ApplyFailedRolledBack : TransactionCodes.ApplyFailedRollbackFailed;
+            string message = rolledBack
+                ? $"{rollbackCode}: build_project failed; the existing target was restored from pre-build backup '{preBuildBackup.BackupId}'. Build error: {ex.Message}"
+                : $"{rollbackCode}: build_project failed and automatic rollback also failed ({rbError}). Restore backup '{preBuildBackup.BackupId}' at '{preBuildBackup.BackupPath}' manually. Build error: {ex.Message}";
+            var failure = new JsonObject
+            {
+                ["ok"] = false,
+                ["code"] = rollbackCode,
+                ["error"] = message,
+                ["tool"] = "build_project",
+                ["writeMode"] = "buildOutput",
+                ["target"] = new JsonObject
+                {
+                    ["projectPath"] = buildTarget.InputPath,
+                    ["targetDir"] = buildTarget.TargetDir
+                },
+                ["backupId"] = preBuildBackup.BackupId,
+                ["backupPath"] = preBuildBackup.BackupPath,
+                ["rolledBack"] = rolledBack,
+                ["rollbackAvailable"] = true
+            };
+            // Keep the original failure code visible: the rollback wrapper above replaces the top-level
+            // code with APPLY_FAILED_ROLLED_BACK, which would otherwise hide specific errors such as
+            // ST_SERIES_NOT_SUPPORTED / ST_MODEL_NOT_FOUND raised by the build or compile phase.
+            if (ex is ToolErrorException toolErr) failure["underlyingCode"] = toolErr.Code;
+            failure["underlyingError"] = ex.Message;
+            if (buildWarnings.Count > 0)
+                failure["warnings"] = TxStrArray(buildWarnings);
+            return failure;
+        }
+    }
+
+    // Restores an existing build target from its pre-build backup after a failed rebuild and verifies
+    // the restored scope against the backup fingerprint. Returns false when restore or verification fails.
+    private static bool TryRollbackBuild(TransactionProjectScope? scope, string targetDir, BackupManifest backup, out string? error)
+    {
+        error = null;
+        try
+        {
+            string root = scope?.RootDir ?? targetDir;
+            DirectorySnapshot before = scope != null
+                ? TransactionRules.CaptureScope(scope, root)
+                : ProjectSnapshotRules.CaptureDirectory(root);
+            ProjectBackupStore.RestoreInto(backup.BackupPath, backup, root, before);
+            DirectorySnapshot after = scope != null
+                ? TransactionRules.CaptureScope(scope, root)
+                : ProjectSnapshotRules.CaptureDirectory(root);
+            if (!string.Equals(after.Fingerprint, backup.ProjectFingerprint, StringComparison.OrdinalIgnoreCase))
+            {
+                error = $"fingerprint mismatch after restore (current {after.Fingerprint[..16]}..., backup {backup.ProjectFingerprint[..16]}...)";
+                return false;
+            }
+            return true;
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+            return false;
+        }
+    }
+
+    // Declares build_project output explicitly (writeMode=buildOutput): target directory scope, plus
+    // the pre-build backup and the list of replaced/created/removed files when an existing project
+    // was rebuilt with confirm=true.
+    private static JsonObject AttachBuildOutputDeclaration(object rawResult, ProjectWorkspaceContext ws, NewProjectTargetProbe target, bool preExistingProject, BackupManifest? preBuildBackup)
+    {
+        JsonObject node = rawResult as JsonObject
+            ?? JsonSerializer.SerializeToNode(rawResult, Program.WireJson) as JsonObject
+            ?? new JsonObject { ["ok"] = true, ["result"] = JsonSerializer.SerializeToNode(rawResult, Program.WireJson) };
+        node["writeMode"] = "buildOutput";
+        node["allowedInsideProject"] = true;
+        node["preExistingProject"] = preExistingProject;
+        node["declaredScope"] = new JsonObject
+        {
+            ["kind"] = "buildOutput",
+            ["targetDir"] = ws.ProjectDir,
+            ["hcpPath"] = ws.HcpPath,
+            ["hcppPath"] = target.Kind == "hcpp" ? target.HcppPath : null,
+            ["allowedGlobs"] = TxStrArray(new[] { ws.ProjectDir.Replace('\\', '/').TrimEnd('/') + "/**" })
         };
+        node["backupId"] = preBuildBackup?.BackupId;
+        node["backupPath"] = preBuildBackup?.BackupPath;
+        node["rollbackAvailable"] = preBuildBackup != null;
+        if (preBuildBackup != null)
+        {
+            // For a .hcpp scope the backup also holds the archive file at the scope root; the rebuilt
+            // directory is the "<stem>_project/" subtree of the manifest.
+            string? hcppPrefix = target.Kind == "hcpp" && !string.IsNullOrEmpty(target.HcppPath)
+                ? Path.GetFileNameWithoutExtension(target.HcppPath) + "_project/"
+                : null;
+            BuildOverwriteDiff diff = Directory.Exists(ws.ProjectDir)
+                ? BuildOverwriteRules.CompareWithManifest(preBuildBackup, ws.ProjectDir, hcppPrefix)
+                : new BuildOverwriteDiff();
+            var overwritten = new JsonObject
+            {
+                ["backupId"] = preBuildBackup.BackupId,
+                ["backupPath"] = preBuildBackup.BackupPath,
+                ["filesCreated"] = TxStrArray(diff.Created),
+                ["filesModified"] = TxStrArray(diff.Modified),
+                ["filesRemoved"] = TxStrArray(diff.Removed),
+                ["createdCount"] = diff.Created.Count,
+                ["modifiedCount"] = diff.Modified.Count,
+                ["removedCount"] = diff.Removed.Count,
+                ["changedFileCount"] = diff.Created.Count + diff.Modified.Count + diff.Removed.Count
+            };
+            if (target.Kind == "hcpp" && !string.IsNullOrEmpty(target.HcppPath))
+            {
+                string archiveRel = Path.GetFileName(target.HcppPath);
+                BackupFileInfo? before = preBuildBackup.Files.FirstOrDefault(f =>
+                    string.Equals(f.RelativePath.Replace('\\', '/'), archiveRel, StringComparison.OrdinalIgnoreCase));
+                string? afterSha = File.Exists(target.HcppPath) ? ProjectSnapshotRules.ComputeSha256(target.HcppPath) : null;
+                overwritten["hcppArchive"] = new JsonObject
+                {
+                    ["path"] = target.HcppPath,
+                    ["beforeSha256"] = before?.Sha256,
+                    ["afterSha256"] = afterSha,
+                    ["change"] = before == null
+                        ? (afterSha == null ? "absent" : "created")
+                        : (afterSha == null ? "removed" : (string.Equals(before.Sha256, afterSha, StringComparison.OrdinalIgnoreCase) ? "unchanged" : "modified"))
+                };
+            }
+            node["overwrittenExistingProject"] = overwritten;
+        }
+        return node;
     }
 
     private void UpsertSingleDeclarativePou(string hcpPath, JsonElement pou)
@@ -1650,6 +2214,7 @@ public sealed unsafe partial class AutoshopEngine
                 pouKind = kind,
                 code,
                 parameters,
+                replaceParameters = GetBool(pou, "replaceParameters", false),
                 interruptEvent,
                 eventId,
                 timerMs,
@@ -1667,6 +2232,7 @@ public sealed unsafe partial class AutoshopEngine
                 pouKind = kind,
                 il,
                 parameters,
+                replaceParameters = GetBool(pou, "replaceParameters", false),
                 interruptEvent,
                 eventId,
                 timerMs,
@@ -1733,6 +2299,10 @@ public sealed unsafe partial class AutoshopEngine
             if (_fnSetGcmModal != null)
                 _fnSetGcmModal(MakeByValCStringW(modalName));
 
+            // Address ranges must be set before InitSysRes; otherwise native init may treat stored
+            // addresses outside the default range as invalid and reallocate them (e.g. H6UA16).
+            ApplyGcmAddrRange(hwQ);
+
             _fnInitSysRes(
                 (IntPtr)(&fileList),
                 MakeByValCStringW(hwDllFullPath),
@@ -1742,7 +2312,10 @@ public sealed unsafe partial class AutoshopEngine
                 varAllocVer,
                 MakeByValCStringW(modalName),
                 1,
-                1);
+                // Last flag = 0 preserves variable addresses saved in the .gvt tables; passing 1 makes
+                // InitSysRes reallocate every variable from scratch. Unallocated variables (FFFFFFFF)
+                // are still assigned by the explicit AllocUDVarAddr call below.
+                0);
 
             SyncH530Libraries(ws.ProjectDir);
             ApplyGcmAddrRange(hwQ);
@@ -1756,6 +2329,28 @@ public sealed unsafe partial class AutoshopEngine
             }
             foreach (string tbl in allVarTables)
                 _fnLoadVarTbl(MakeByValCStringW(tbl));
+
+            RegisterProjectEcamVariables(doc);
+
+            // Register AutoShop's built-in EtherCAT slave status variables (_sETCSLV_INFO, type code 64).
+            // ST code may reference either the axis-side name (tag 0x80000107) or the EtherCAT slave
+            // device name (tag 0x20000122) — register both, deduplicated.
+            if (_fnCreateEtherCATVar != null)
+            {
+                if (_fnClearEtherCATVarTable != null) _fnClearEtherCATVarTable();
+                var ecatVarNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                foreach (var ax in ActiveProjectAxes)
+                {
+                    if (!string.IsNullOrWhiteSpace(ax.SlaveModelName))
+                        ecatVarNames.Add(ax.SlaveModelName);
+                }
+                foreach (string slaveName in HardwareAndMotionConfig.ReadEtherCatSlaveNames(ws.ProjectDir))
+                    ecatVarNames.Add(slaveName);
+                foreach (string ecatVarName in ecatVarNames)
+                {
+                    IntPtr pEcatVar = _fnCreateEtherCATVar(MakeByValCStringW(ecatVarName), 64, MakeByValCStringW("_sETCSLV_INFO"));
+                }
+            }
 
             if (_fnUpdateVarAliasElem != null) _fnUpdateVarAliasElem();
             long prjZero = 0;
@@ -1812,6 +2407,8 @@ public sealed unsafe partial class AutoshopEngine
         MfcCListHeader fl = session.FileList;
         _fnUpdateErrFileList((IntPtr)(&fl));
 
+        Dictionary<string, string> preservedStbCodes = CaptureExistingStbCodes(session, fullLdPath);
+
         IntPtr pIl = CreateILData();
         IntPtr pLd = CreateLDData();
         TextDataSetText(pIl, NormalizeIlForArchitecture(ilText, isH530));
@@ -1829,10 +2426,219 @@ public sealed unsafe partial class AutoshopEngine
             throw new InvalidOperationException($"Ladder IL -> LD conversion failed for '{Path.GetFileName(fullLdPath)}': {detail}");
         }
 
+        ConvertLdBlocksToInlineInstructions(pLd);
+        RestorePreservedStbCodes(pLd, preservedStbCodes, fullLdPath);
+
         if (!BaseDataSave(pLd, fullLdPath))
             throw new InvalidOperationException($"Failed to save native Ladder file '{fullLdPath}'.");
 
         return DecompileLdToIl(session, fullLdPath);
+    }
+
+    private const int StbCodeFieldOffset = 0x1D0;
+
+    private Dictionary<string, string> CaptureExistingStbCodes(NativeProjectSession session, string fullLdPath, bool requireReadableExisting = true)
+    {
+        var preserved = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        if (!File.Exists(fullLdPath)) return preserved;
+
+        string oldIl = DecompileLdToIl(session, fullLdPath);
+        if (string.IsNullOrEmpty(oldIl))
+        {
+            if (requireReadableExisting)
+                throw new InvalidOperationException($"Failed to read existing ladder file '{fullLdPath}' before rewriting; save aborted to avoid losing ST execution blocks.");
+            return preserved;
+        }
+
+        List<string> captions = Regex.Matches(oldIl, @"\bEXECUTE\s+(_STB[A-Za-z0-9_]+)\b", RegexOptions.IgnoreCase)
+            .Cast<Match>()
+            .Select(m => m.Groups[1].Value)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        if (captions.Count == 0) return preserved;
+
+        IntPtr pOldLd = CreateLDData();
+        if (!BaseDataOpen(pOldLd, fullLdPath))
+            throw new InvalidOperationException($"Failed to open existing ladder file '{fullLdPath}' before rewriting; save aborted to avoid losing ST execution blocks.");
+
+        var fnFindStb = (delegate* unmanaged[Thiscall]<IntPtr, IntPtr, IntPtr>)GetVSlot(pOldLd, 92);
+        foreach (string caption in captions)
+        {
+            IntPtr pStb = fnFindStb(pOldLd, MakeByValCStringW(caption));
+            if (pStb == IntPtr.Zero)
+                throw new InvalidOperationException($"Existing ST execution block '{caption}' referenced by '{Path.GetFileName(fullLdPath)}' was not found; save aborted.");
+            string code = CallCStringGetter(pStb, 71);
+            if (!string.IsNullOrEmpty(code))
+                preserved[caption] = code;
+        }
+        return preserved;
+    }
+
+    private void RestorePreservedStbCodes(IntPtr pLd, Dictionary<string, string> preserved, string fullLdPath)
+    {
+        if (preserved.Count == 0) return;
+        var fnFindStb = (delegate* unmanaged[Thiscall]<IntPtr, IntPtr, IntPtr>)GetVSlot(pLd, 92);
+        foreach (var item in preserved)
+        {
+            IntPtr pStb = fnFindStb(pLd, MakeByValCStringW(item.Key));
+            if (pStb == IntPtr.Zero)
+                throw new InvalidOperationException($"Cannot preserve ST execution block '{item.Key}' in '{Path.GetFileName(fullLdPath)}': corresponding EXECUTE block was not found after IL->LD conversion; save aborted.");
+            AssignCStringW((IntPtr)(pStb + StbCodeFieldOffset), item.Value);
+            string verify = CallCStringGetter(pStb, 71);
+            if (!string.Equals(verify, item.Value, StringComparison.Ordinal))
+                throw new InvalidOperationException($"Failed to restore ST execution block '{item.Key}' in '{Path.GetFileName(fullLdPath)}'; save aborted.");
+        }
+    }
+
+    // Convert CLDBlock (2D block, type 14) objects produced by ConvIlToLd into native 1D elements:
+    //  - regular application-instruction blocks -> CLDInst (type 5)
+    //  - comparator contacts (LD=/AND=/OR=/...) -> native comparator-contact element (CreateLDElement type 10)
+    // Comparator contacts share the CLDBlock class but have a distinct vtable as contacts; converting
+    // them to CLDInst breaks the ladder, so they use the type-10 template instead.
+    // No RVA constant is used here: CList iteration is resolved from InterfaceMgr's decorated exports
+    // (GetProcAddress) and the reference vtables come from AutoShop's own element factory templates.
+    private void ConvertLdBlocksToInlineInstructions(IntPtr pLd)
+    {
+        const int CompareContactElementKind = LadderCompareContactElementType;
+
+        IntPtr fnHeadPosPtr = GetProcAddress(_hIm, ClistHeadPosExportName);
+        IntPtr fnNextPtr = GetProcAddress(_hIm, ClistNextExportName);
+        if (fnHeadPosPtr == IntPtr.Zero || fnNextPtr == IntPtr.Zero)
+            throw new ToolErrorException("E_NATIVE_IAT_MISMATCH",
+                "InterfaceMgr.dll 未导出 CList<SmartPtr<CLDElement>>::GetHeadPosition / GetNext，IL->LD 转换后的一维内联转换不可用，已中止且未写入任何文件。");
+        var fnGetHeadPos = (delegate* unmanaged[Thiscall]<IntPtr, IntPtr>)fnHeadPosPtr;
+        var fnGetNext = (delegate* unmanaged[Thiscall]<IntPtr, IntPtr*, IntPtr>)fnNextPtr;
+
+        // Reference vtables: factory templates for 1D instruction (kind 5, mode 0), 2D block
+        // (kind 5, mode 1) and comparator contact (kind 10, mode 0).
+        var fnCreateLdElement = (delegate* unmanaged[Thiscall]<IntPtr, int, int, IntPtr>)GetVSlot(pLd, 10);
+        IntPtr instRef = fnCreateLdElement(pLd, LadderInstElementType, 0);
+        IntPtr blockRef = fnCreateLdElement(pLd, LadderInstElementType, 1);
+        IntPtr cmpRef = fnCreateLdElement(pLd, CompareContactElementKind, 0);
+        if (instRef == IntPtr.Zero || blockRef == IntPtr.Zero || cmpRef == IntPtr.Zero)
+            throw new ToolErrorException("E_NATIVE_TEMPLATE_MISMATCH",
+                $"元素工厂未能提供 1D 指令/2D 块/比较触点模板（1d={instRef != IntPtr.Zero}, 2d={blockRef != IntPtr.Zero}, cmp={cmpRef != IntPtr.Zero}），IL->LD 转换后的一维内联转换不可用，已中止且未写入任何文件。");
+        IntPtr vtInst = Marshal.ReadIntPtr(instRef);
+        IntPtr vtBlock = Marshal.ReadIntPtr(blockRef);
+        IntPtr vtCmp = Marshal.ReadIntPtr(cmpRef);
+        if (vtInst == IntPtr.Zero || vtBlock == IntPtr.Zero || vtCmp == IntPtr.Zero
+            || vtInst == vtBlock || vtInst == vtCmp || vtCmp == vtBlock)
+            throw new ToolErrorException("E_NATIVE_TEMPLATE_MISMATCH",
+                $"元素模板 vtable 未通过自检（vt1d=0x{vtInst.ToInt64():X}, vt2d=0x{vtBlock.ToInt64():X}, vtCmp=0x{vtCmp.ToInt64():X}），IL->LD 转换后的一维内联转换不可用，已中止且未写入任何文件。");
+
+        var blocks = new List<IntPtr>();
+        var compareBlocks = new List<IntPtr>();
+        IntPtr connList = pLd + LadderConnListOffset;
+        IntPtr connPos = fnGetHeadPos(connList);
+        int connGuard = 0;
+        while (connPos != IntPtr.Zero && connGuard++ < 500)
+        {
+            IntPtr connSlot = fnGetNext(connList, &connPos);
+            if (connSlot == IntPtr.Zero) break;
+            IntPtr connHandle = Marshal.ReadIntPtr(connSlot);
+            IntPtr conn = connHandle == IntPtr.Zero ? IntPtr.Zero : Marshal.ReadIntPtr(connHandle, 4);
+            if (conn == IntPtr.Zero) continue;
+
+            IntPtr elemList = ((delegate* unmanaged[Thiscall]<IntPtr, IntPtr>)GetVSlot(conn, 5))(conn);
+            if (elemList == IntPtr.Zero) continue;
+            IntPtr elemPos = fnGetHeadPos(elemList);
+            int elemGuard = 0;
+            while (elemPos != IntPtr.Zero && elemGuard++ < 200)
+            {
+                IntPtr elemSlot = fnGetNext(elemList, &elemPos);
+                if (elemSlot == IntPtr.Zero) break;
+                IntPtr elemHandle = Marshal.ReadIntPtr(elemSlot);
+                IntPtr elem = elemHandle == IntPtr.Zero ? IntPtr.Zero : Marshal.ReadIntPtr(elemHandle, 4);
+                if (elem == IntPtr.Zero) continue;
+
+                if (Marshal.ReadIntPtr(elem) != vtBlock) continue;
+                if (Marshal.ReadInt32(elem, LadderElementTypeOffset) == CompareContactElementKind)
+                    compareBlocks.Add(elem);
+                else if (IsInlineConvertibleInstructionBlock(elem))
+                    blocks.Add(elem);
+            }
+        }
+        if (blocks.Count == 0 && compareBlocks.Count == 0) return;
+
+        // +0x04 is the per-POU element ordinal/ID; forcing a constant value makes elements collide
+        // when a POU has multiple networks and corrupts the saved connector/network order.
+        int[] preservedOffsets = { 0x04, 0x1C, 0x2C, 0x30, 0x34, 0x38, 0x3C, 0x44, LadderTextOffset };
+
+        if (blocks.Count > 0)
+        {
+            byte[] templateBytes = new byte[LadderElementSize];
+            Marshal.Copy(instRef, templateBytes, 0, LadderElementSize);
+            foreach (IntPtr block in blocks)
+            {
+                byte[] blockBytes = new byte[LadderElementSize];
+                Marshal.Copy(block, blockBytes, 0, LadderElementSize);
+                Marshal.Copy(templateBytes, 0, block, LadderElementSize);
+                foreach (int off in preservedOffsets)
+                    Marshal.WriteInt32(block, off, BitConverter.ToInt32(blockBytes, off));
+                // Preserve source topology/scalar flags as well: in multi-contact rungs these
+                // can be 6/0 (not always 1/1); forcing constants breaks following elements.
+                Marshal.WriteInt32(block, 0x08, BitConverter.ToInt32(blockBytes, 0x08));
+                Marshal.WriteInt32(block, 0x28, BitConverter.ToInt32(blockBytes, 0x28));
+            }
+        }
+
+        if (compareBlocks.Count > 0)
+        {
+            byte[] templateBytes = new byte[LadderElementSize];
+            Marshal.Copy(cmpRef, templateBytes, 0, LadderElementSize);
+            foreach (IntPtr block in compareBlocks)
+            {
+                byte[] blockBytes = new byte[LadderElementSize];
+                Marshal.Copy(block, blockBytes, 0, LadderElementSize);
+                Marshal.Copy(templateBytes, 0, block, LadderElementSize);
+                // Comparator contacts use their source scalar state: +0x08 distinguishes leading
+                // LD= contact (0) from serial AND= contact (1); forcing 0 breaks AND=/OR= networks.
+                // Preserve +0x28 too: in branched rungs (MPS/MRD/MPP) it encodes topology flags;
+                // dropping it makes ConvLdToIl fail on networks such as AND= comparisons.
+                Marshal.WriteInt32(block, 0x08, BitConverter.ToInt32(blockBytes, 0x08));
+                Marshal.WriteInt32(block, 0x28, BitConverter.ToInt32(blockBytes, 0x28));
+                foreach (int off in preservedOffsets)
+                    Marshal.WriteInt32(block, off, BitConverter.ToInt32(blockBytes, off));
+            }
+        }
+    }
+
+    private static bool IsInlineConvertibleInstructionBlock(IntPtr elem)
+    {
+        // Comparator contacts are handled separately; exclude them from CLDInst conversion.
+        if (Marshal.ReadInt32(elem, 0x20) == 10) return false;
+
+        int textPtr = Marshal.ReadInt32(elem, 0x4C);
+        if (textPtr == 0) return false;
+        string text = (Marshal.PtrToStringUni((IntPtr)textPtr) ?? "").Trim();
+        if (text.Length == 0) return false;
+
+        int n = 0;
+        while (n < text.Length && (char.IsLetterOrDigit(text[n]) || text[n] == '_')) n++;
+        if (n == 0) return false;
+        string mnemonic = text.Substring(0, n).ToUpperInvariant();
+        switch (mnemonic)
+        {
+            case "LD":
+            case "LDI":
+            case "LDP":
+            case "LDF":
+            case "AND":
+            case "ANI":
+            case "ANDP":
+            case "ANDF":
+            case "OR":
+            case "ORI":
+            case "ORP":
+            case "ORF":
+            case "OUT":
+            case "MEP":
+            case "MEF":
+                return false;
+        }
+        // Any operator immediately glued to the mnemonic (LD=, AND<>, OR>=, ...) is a comparator contact.
+        if (n < text.Length && "=<>!".IndexOf(text[n]) >= 0) return false;
+        return true;
     }
 
     private string DecompileLdToIl(NativeProjectSession session, string fullLdPath)
@@ -1914,14 +2720,31 @@ public sealed unsafe partial class AutoshopEngine
                 string parentFile = ReadCStringW(pParentTag + 0x0C);
                 string stbCaption = ReadCStringW(pStbTag + 0x10);
                 string parentPath = Path.Combine(ws.ProjectDir, parentFile);
-                if (File.Exists(parentPath))
+                IntPtr pLd = IntPtr.Zero;
+                bool opened;
+                if (parentFile.EndsWith(".FB", StringComparison.OrdinalIgnoreCase) && _fnLoadFB != null)
                 {
-                    IntPtr pLd = CreateLDData();
-                    if (BaseDataOpen(pLd, parentPath))
+                    IntPtr pUd = _fnLoadFB(MakeByValCStringW(Path.GetFileNameWithoutExtension(parentFile)));
+                    if (pUd != IntPtr.Zero)
                     {
-                        var fnFindStb = (delegate* unmanaged[Thiscall]<IntPtr, IntPtr, IntPtr>)GetVSlot(pLd, 92);
-                        pStbElem = fnFindStb(pLd, MakeByValCStringW(stbCaption));
+                        IntPtr pInner = *(IntPtr*)(pUd + 0x38);
+                        if (pInner != IntPtr.Zero) pLd = *(IntPtr*)(pInner + 0x6C);
                     }
+                    opened = pLd != IntPtr.Zero;
+                }
+                else
+                {
+                    if (File.Exists(parentPath))
+                    {
+                        pLd = CreateLDData();
+                        opened = BaseDataOpen(pLd, parentPath);
+                    }
+                    else opened = false;
+                }
+                if (opened)
+                {
+                    var fnFindStb = (delegate* unmanaged[Thiscall]<IntPtr, IntPtr, IntPtr>)GetVSlot(pLd, 92);
+                    pStbElem = fnFindStb(pLd, MakeByValCStringW(stbCaption));
                 }
             }
 
@@ -2457,8 +3280,7 @@ public sealed unsafe partial class AutoshopEngine
         return string.Join("\n", lines);
     }
 
-    private static string NormalizeCrLf(string s) =>
-        s.Replace("\r\n", "\n").Replace('\r', '\n').Replace("\n", "\r\n");
+    private static string NormalizeCrLf(string s) => StTextNormalization.NormalizeStCode(s);
 
     private static string FindExistingOrDefault(string dir, string defaultName)
     {

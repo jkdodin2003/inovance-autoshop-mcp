@@ -51,11 +51,22 @@ public static class Program
                     parent.WaitForExit();
                 }
                 catch { }
+                CleanupHiddenSessionsBestEffort();
                 Environment.Exit(0);
             })
             { IsBackground = true };
             watchdog.Start();
         }
+
+        // Ctrl+C / Ctrl+Break (SIGBREAK) and graceful process exit must not leave an owned hidden
+        // AutoShop child behind when the worker terminates outside the normal request finally block.
+        Console.CancelKeyPress += (_, e) =>
+        {
+            try { e.Cancel = true; } catch { }
+            CleanupHiddenSessionsBestEffort();
+            Environment.Exit(130);
+        };
+        AppDomain.CurrentDomain.ProcessExit += (_, __) => CleanupHiddenSessionsBestEffort();
 
         string? autoShopDir = ResolveAutoShopDirectory(explicitDir);
         if (string.IsNullOrEmpty(autoShopDir) || !File.Exists(Path.Combine(autoShopDir, "AutoShop.exe")))
@@ -101,7 +112,23 @@ public static class Program
                     continue;
                 }
 
-                object resObj = engine.ExecuteJson(reqJson);
+                object resObj;
+                try
+                {
+                    resObj = engine.ExecuteJson(reqJson);
+                }
+                catch (Exception ex)
+                {
+                    // Never let one failing action kill the worker (and leave a child process behind):
+                    // report the failure to the caller as a normal error response instead.
+                    WriteEnvelope(ipcOut, "@@AUTOSHOP_RES@@", new
+                    {
+                        ok = false,
+                        errorCode = "E_WORKER_EXCEPTION",
+                        error = "Worker action failed unexpectedly: " + ex.GetType().Name + ": " + ex.Message
+                    });
+                    continue;
+                }
                 WriteEnvelope(ipcOut, "@@AUTOSHOP_RES@@", resObj);
             }
             return 0;
@@ -115,6 +142,11 @@ public static class Program
             });
             return 1;
         }
+    }
+
+    private static void CleanupHiddenSessionsBestEffort()
+    {
+        try { HiddenSessionRegistry.CleanupAll(); } catch { }
     }
 
     private static void WriteEnvelope(StreamWriter writer, string prefix, object payload)

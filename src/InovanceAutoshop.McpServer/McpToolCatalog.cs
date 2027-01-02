@@ -72,7 +72,7 @@ public static class McpToolCatalog
 
     private static IReadOnlyList<McpToolDefinition> BuildTools()
     {
-        return new List<McpToolDefinition>
+        var tools = new List<McpToolDefinition>
         {
             new(
                 "autoshop_doctor",
@@ -127,10 +127,10 @@ public static class McpToolCatalog
             new(
                 "autoshop_create_project",
                 "create_project",
-                "Create a clean, zero-template-dependency Inovance PLC project (.hcp or .hcpp) aligned to the local AutoShop V4.12 version stamp (zero lower-version backup warning) for any supported model.",
+                "Create a clean, zero-template-dependency Inovance PLC project (.hcp or .hcpp) aligned to the local AutoShop V4.12 version stamp (zero lower-version backup warning) for any supported model. writeMode=newProject: the target directory must not exist or must be completely empty; an existing project/file is never overwritten (returns OUTPUT_EXISTS and creates nothing) — use the transactional edit tools for existing projects.",
                 Schema(new JsonObject
                 {
-                    ["projectPath"] = Prop("string", "Target .hcpp or .hcp file path (e.g. 'D:/Projects/PumpCtrl.hcpp'). Passing .hcpp automatically creates the working project folder and packs the .hcpp archive."),
+                    ["projectPath"] = Prop("string", "Target .hcpp or .hcp file path (e.g. 'D:/Projects/PumpCtrl.hcpp') that does not exist yet, or an empty directory. Passing .hcpp automatically creates the working project folder and packs the .hcpp archive. A non-empty target is rejected with OUTPUT_EXISTS."),
                     ["model"] = Prop("string", "Target PLC model or ordering part number (e.g. 'H5U', 'Easy521', 'Easy320', 'H3U-3232MT', 'H2U-XP'). Defaults to 'H5U'."),
                     ["description"] = Prop("string", "Optional engineering project description stored in .hcp."),
                     ["mainLadderIl"] = Prop("string", "Optional initial Ladder IL instructions for MAIN.LD."),
@@ -145,6 +145,56 @@ public static class McpToolCatalog
                 {
                     ["projectPath"] = Prop("string", "Absolute path to the .hcpp archive, .hcp file, or project folder."),
                     ["includePouSource"] = Prop("boolean", "Include decompiled Ladder IL and ST/FB/FC source code for all POUs (default: true).")
+                }, ["projectPath"])
+            ),
+            new(
+                "autoshop_read_modbus_mappings",
+                "read_modbus_mappings",
+                "Read-only parse of the native TcpModbusConfig.cfg Modbus TCP connection/mapping table from an Inovance project. Reports connections, mappings, direct D/M local ranges, hashes and unresolved operands. This tool does not connect to any PLC, does not open the project in AutoShop, and a parseable table does not prove that communication is available.",
+                Schema(new JsonObject
+                {
+                    ["projectPath"] = Prop("string", "Absolute path to the .hcpp archive, .hcp file, or project folder."),
+                    ["connection"] = Prop("integer", "Optional 1-based connection ordinal filter; omit to read all connections."),
+                    ["locals"] = new JsonObject
+                    {
+                        ["type"] = "array",
+                        ["description"] = "Optional local start addresses (exact, case-insensitive match on the full operand) to filter mapping rows.",
+                        ["items"] = new JsonObject { ["type"] = "string" }
+                    }
+                }, ["projectPath"])
+            ),
+            new(
+                "autoshop_review_modbus_mappings",
+                "review_modbus_mappings",
+                "Read-only review of the native TcpModbusConfig.cfg Modbus TCP mapping table and writes a review CSV outside the project. Flags duplicate endpoints/connection ids, invalid function codes or lengths, unresolved local ranges/trigger/enable/polling period, local and remote-write overlaps, and cycles below a threshold. Does not connect to any PLC, does not modify the project, and a clean review does not prove that communication is available.",
+                Schema(new JsonObject
+                {
+                    ["projectPath"] = Prop("string", "Absolute path to the .hcpp archive, .hcp file, or project folder."),
+                    ["outputPath"] = Prop("string", "Required .csv report path. Must be outside the source project directory; existing file requires overwrite=true."),
+                    ["overwrite"] = Prop("boolean", "Optional. Replace an existing output CSV when true (default: false)."),
+                    ["minCycleMs"] = Prop("integer", "Optional positive millisecond polling-cycle threshold; cycles below it are reported as cycle_below_review_limit."),
+                    ["connection"] = Prop("integer", "Optional 1-based connection ordinal filter; omit to review all connections."),
+                    ["locals"] = new JsonObject
+                    {
+                        ["type"] = "array",
+                        ["description"] = "Optional local start addresses (exact, case-insensitive match on the full operand) to filter mapping rows.",
+                        ["items"] = new JsonObject { ["type"] = "string" }
+                    }
+                }, ["projectPath", "outputPath"])
+            ),
+            new(
+                "autoshop_diagnose_ethercat",
+                "diagnose_ethercat",
+                "Read-only diagnostic of the Inovance project's EtherCAT master/station identities, motion axes, mapped PDO entries and optional ESI catalog match. Reports file hashes, HCP registration state, findings and unverified items. Does not scan the bus, report servo online state or PDO runnability, run compilation or communication checks, and does not modify the project, ESI, PDO or axis configuration.",
+                Schema(new JsonObject
+                {
+                    ["projectPath"] = Prop("string", "Absolute path to the .hcpp archive, .hcp file, or project folder."),
+                    ["esiDirs"] = new JsonObject
+                    {
+                        ["type"] = "array",
+                        ["description"] = "Optional explicit ESI catalog directories to scan; omit to leave ESI matching not_checked.",
+                        ["items"] = new JsonObject { ["type"] = "string" }
+                    }
                 }, ["projectPath"])
             ),
             new(
@@ -283,7 +333,7 @@ public static class McpToolCatalog
             new(
                 "autoshop_upsert_structs",
                 "upsert_structs",
-                "Create or update custom IEC STRUCT data types (.stru) in an H5U / Easy500 / Easy300 / ITU7000 project. Supports primitives, nested STRUCTs, ENUMs, and 1D-3D arrays (accepts both 'ARRAY[0..9] OF REAL' and native 'REAL[10]').",
+                "Create or update custom IEC STRUCT data types (.stru) in an H5U / Easy500 / Easy300 / ITU7000 project. Supports primitives, nested STRUCTs, ENUMs, and 1D-3D arrays (accepts both 'ARRAY[0..9] OF REAL' and native 'REAL[10]'). Member 'initValue' is not supported by the AutoShop .stru format: non-empty values are ignored and listed in top-level 'warnings' with code STRUCT_MEMBER_INIT_VALUE_IGNORED; set initial values on variables/FB instances instead.",
                 Schema(new JsonObject
                 {
                     ["projectPath"] = Prop("string", "Absolute path to the .hcpp or .hcp project."),
@@ -307,7 +357,7 @@ public static class McpToolCatalog
                                         {
                                             ["name"] = Prop("string", "Member field name."),
                                             ["dataType"] = Prop("string", "IEC type (BOOL, INT, DINT, WORD, DWORD, REAL, LREAL, STRING, ENUM, nested STRUCT, or 1D-3D array like 'ARRAY[0..7] OF REAL' / 'REAL[8]')."),
-                                            ["initValue"] = Prop("string", "Optional initial value (e.g. '0', '0.0')."),
+                                            ["initValue"] = Prop("string", "Accepted for compatibility but ignored for STRUCT members: AutoShop .stru has no member default-value field, so non-empty values are not persisted and are reported in top-level 'warnings' as STRUCT_MEMBER_INIT_VALUE_IGNORED. Set initial values on variables/FB instances instead."),
                                             ["comment"] = Prop("string", "Optional member engineering comment.")
                                         },
                                         ["required"] = new JsonArray("name", "dataType")
@@ -352,6 +402,51 @@ public static class McpToolCatalog
                 }, ["projectPath", "variables"])
             ),
             new(
+                "autoshop_read_variable_data_values",
+                "read_variable_data_values",
+                "Read offline AutoShop variable-table data values (数据值1~4) from the project's internal per-table CSV cache. Supports any variable table name (including renamed tables); does not read online PLC values or change initial values.",
+                Schema(new JsonObject
+                {
+                    ["projectPath"] = Prop("string", "Absolute path to the .hcpp, .hcp, or project directory."),
+                    ["tableName"] = Prop("string", "Exact variable table name (e.g. 'H_自动' or a renamed table such as '测试表格A')."),
+                    ["names"] = new JsonObject
+                    {
+                        ["type"] = "array",
+                        ["description"] = "Optional list of variable names to read. If omitted, returns all variable rows in the table.",
+                        ["items"] = new JsonObject { ["type"] = "string" }
+                    }
+                }, ["projectPath", "tableName"])
+            ),
+            new(
+                "autoshop_upsert_variable_data_values",
+                "upsert_variable_data_values",
+                "Update offline AutoShop variable-table data values (数据值1~4) in the project's internal per-table CSV cache, preserving encoding/line endings. Supports any variable table name; writes only specified value1~value4 fields, verifies read-back, and rolls back on failure. Does not modify initial values, RETAIN attributes, or online PLC values.",
+                Schema(new JsonObject
+                {
+                    ["projectPath"] = Prop("string", "Absolute path to the .hcpp, .hcp, or project directory."),
+                    ["tableName"] = Prop("string", "Exact variable table name (e.g. 'H_自动' or a renamed table such as '测试表格A')."),
+                    ["items"] = new JsonObject
+                    {
+                        ["type"] = "array",
+                        ["description"] = "Rows to update. Each item identifies a variable and one or more of value1..value4 (数据值1~4). Omitted fields remain unchanged; an empty string clears a cell. For BOOL variables use 'ON'/'OFF' (JSON true/false is normalized to 'ON'/'OFF').",
+                        ["items"] = new JsonObject
+                        {
+                            ["type"] = "object",
+                            ["properties"] = new JsonObject
+                            {
+                                ["name"] = Prop("string", "Exact variable name as listed in the table CSV (array/struct member names use their expanded names)."),
+                                ["value1"] = Prop("string", "Optional 数据值1 cell value."),
+                                ["value2"] = Prop("string", "Optional 数据值2 cell value."),
+                                ["value3"] = Prop("string", "Optional 数据值3 cell value."),
+                                ["value4"] = Prop("string", "Optional 数据值4 cell value.")
+                            },
+                            ["required"] = new JsonArray("name")
+                        }
+                    },
+                    ["packHcpp"] = Prop("boolean", "Optional override for .hcpp repacking when projectPath is an .hcpp/.hcp.")
+                }, ["projectPath", "tableName", "items"])
+            ),
+            new(
                 "autoshop_delete_variables",
                 "delete_variables",
                 "Delete global variables or FB instances (H5U/Easy .gvt/.fbi) or device symbols (H3U/H2U/H1U VarList.gdt) by name or address.",
@@ -380,6 +475,7 @@ public static class McpToolCatalog
                     ["interruptEvent"] = Prop("string", "When pouKind='INT': event name (e.g. 'TIMED_1'..'TIMED_4' / 'X0'..'X3' on H530; 'TIMED_0'..'TIMED_2' / 'X0_RISE' / 'HSC_0' on H3U)."),
                     ["eventId"] = Prop("integer", "Optional explicit numeric interrupt event ID (overrides interruptEvent)."),
                     ["timerMs"] = Prop("integer", "Timed interrupt period in milliseconds when bound to a timed interrupt (e.g. 10, 50, 100)."),
+                    ["replaceParameters"] = Prop("boolean", "Existing FB/FC only: explicitly allow replacing the entire parameter and local variable table (default: false). Omit parameters to preserve the existing table."),
                     ["parameters"] = new JsonObject
                     {
                         ["type"] = "array",
@@ -418,6 +514,81 @@ public static class McpToolCatalog
                 }, ["projectPath"])
             ),
             new(
+                "autoshop_convert_ladder_inplace",
+                "convert_ladder_inplace",
+                "Native in-place 2D-block -> 1D-element conversion of an existing Ladder POU (.LD): opens the original LD data object and rewrites 2D instruction blocks / comparator contacts with AutoShop's native templates WITHOUT rebuilding via IL->ConvIlToLd, so EXECUTE/STB execution blocks keep their ST code, geometry, display size and layout. Converted elements also get native 1D geometry written back (height 2 rows; the block's cell width is kept unchanged) because AutoShop compacts rows under a 1D element, and a block left at its 2D height made following logic slide into the EXECUTE/STB rectangle. Checks the loaded ElementEntity.dll version first (fails closed), supports dryRun (check only), creates a timestamped backup, verifies after save+reopen (IL equality, STB signature equality, element/connector counts, zero residual 2D blocks, overlap non-regression, convertedGeometry1d) and rolls back automatically on any verification failure. For 1d_to_2d each candidate instruction is probed individually against AutoShop's own IL->LD converter: instructions with no 2D block form (LBL/SET/RST/CALL/CJ/ZRST/PLS/PLF/ALT, or anything the converter cannot emit) stay 1D and are listed in plan.skipped with reasonCode/reason instead of failing the POU. Batch calls (pouNames) are all-or-nothing at commit: if any POU fails, nothing is committed. Optional visualVerify=true additionally renders each converted POU in a hidden-desktop AutoShop GUI window and returns visualCaptures[].pngPath screenshots for visual layout checks. Native conversion runs in a dedicated one-shot child worker process with a hard timeout (env AUTOSHOP_CONVERT_TIMEOUT_MS, default 300000 ms): on timeout or child crash the child is killed, the staging copy is discarded and the source project is untouched (E_CONVERSION_TIMEOUT / E_CONVERSION_WORKER_EXITED), and native ladder objects are reclaimed by OS process exit; conversionWorker reports the child pid/timeout/elapsedMs.",
+                Schema(new JsonObject
+                {
+                    ["projectPath"] = Prop("string", "Absolute path to the .hcpp, .hcp project or project directory."),
+                    ["direction"] = Prop("string", "Conversion direction: '2d_to_1d' (default) replaces native 2D instruction blocks / comparator contacts with fresh AutoShop 1D elements (x/y, network order and EXECUTE/STB boxes untouched); '1d_to_2d' turns 1D instruction / comparator-contact elements into native 2D blocks (CLDBlock state taken from AutoShop's own IL->LD converter, row kept, text/identity/order preserved; native 2D block height is probed per instruction from AutoShop's loader and written so the saved data reopens/re-saves cleanly; LBL/SET/RST/CALL/CJ/ZRST/PLS/PLF/ALT and anything AutoShop's converter cannot emit as a 2D block stay 1D and are reported in plan.skipped). IL and EXECUTE/STB blocks stay byte-identical in both directions and are verified after save+reopen."),
+                    ["pouName"] = Prop("string", "Single Ladder POU to convert (e.g. 'SBR_060_自动D')."),
+                    ["pouNames"] = new JsonObject
+                    {
+                        ["type"] = "array",
+                        ["description"] = "Optional batch list of Ladder POUs to convert in one call. All-or-nothing at commit: each POU is verified and rolled back on its own staged copy, but if any POU fails the whole call commits nothing (results[] and the top-level error still list each POU's outcome); retry the failing POU or convert the rest in a separate call.",
+                        ["items"] = new JsonObject { ["type"] = "string" }
+                    },
+                    ["dryRun"] = Prop("boolean", "true = inspect only: report baseline health, planned conversions and STB snapshot without writing, backing up or saving anything. Default false."),
+                    ["backupDir"] = Prop("string", "Optional root directory for timestamped backups (default: %TEMP%/InovanceAutoshopMcp/backups/<projectName>/inplace_<yyyyMMdd_HHmmss>/)."),
+                    ["allowUnhealthyBaseline"] = Prop("boolean", "Default false: abort with E_BASELINE_UNHEALTHY when the POU already has empty/missing STB code or invalid STB geometry. Set true only for deliberate experiments. Element-rectangle overlaps are reported only as a before/after regression indicator, never used as a gate."),
+                    ["includeElements"] = Prop("boolean", "Include per-element rows (conn, elem, vtRva, type, x, y, width, height, caption, text) in before/after snapshots. Default false."),
+                    ["visualVerify"] = Prop("boolean", "Default false. When true (and dryRun=false), after a successful conversion each converted POU is rendered in a real AutoShop GUI window on a private hidden desktop and captured to a PNG (returned in visualCaptures[].pngPath) so an AI can visually check layout/EXECUTE overlap. At most 20 converted POUs are captured per call (same cap as capture_ladder); extra converted POUs are skipped and reported in visualVerifyLimit. Capture failures never fail the conversion."),
+                    ["visualScroll"] = Prop("string", "Scroll position for visualVerify captures: 'top' (default), 'bottom' (clamped to the last scrollable position), 'none', 'page:<n>' (n page-downs from top, clamped) or 'ratio:<0..1>' (fraction of the scrollbar range)."),
+                    ["packHcpp"] = Prop("boolean", "Optional override for .hcpp repacking after a successful conversion.")
+                }, ["projectPath"])
+            ),
+            new(
+                "autoshop_capture_ladder",
+                "capture_ladder",
+                "Render one or more Ladder POUs in a real AutoShop GUI window on a private invisible desktop (no window appears on the user's desktop) and save PNG screenshots. The project is copied to a temp folder first (archive .hcpp, *_备份_* files and compile artifact folders are skipped), so the source project is never opened, locked or modified. Used to visually verify layout after in-place conversions (e.g. EXECUTE/STB overlap) without asking the user to open AutoShop. One AutoShop launch serves all requested shots (up to 20). Compatibility: the worker stays in the same DPI context as AutoShop 4.12 (both DPI-unaware; forcing per-monitor-v2 awareness on the worker made AutoShop lay out at 1/scale inside the physical window on a 250% display), finds the AutoShop main frame by the PID it started (title is only a hint), and classifies unexpected dialogs: acknowledgement-only dialogs are auto-closed (reported in warning), any dialog offering a real choice or text entry stops the capture with E_BLOCKING_DIALOG and its text/buttons. windowWidth/windowHeight are the target CLIENT (content) area; the outer frame is computed with AdjustWindowRectEx and clamped against the display metrics in that same DPI context (reported in warnings). Any failed call writes a failure screenshot of the AutoShop window to %TEMP%/InovanceAutoshopMcp/captures/fail_<project>_<timestamp>.png (failureScreenshotPath). Returns timing (copyMs/launchMs/mainWindowMs/treeReadyMs/windowMs/treeExpandMs/shotsMs/totalMs) and per-shot timings {openMs, scrollMs, captureMs, totalMs}. Explicit outputPng / shots[].outputPng targets are validated before any GUI work starts: must end with .png, must be outside the source project directory (links resolved), UNC/device paths rejected (INVALID_ARGUMENT / UNSUPPORTED_PATH / OUTPUT_INSIDE_SOURCE), and an existing file requires overwrite=true (OUTPUT_EXISTS otherwise); overwriting backs the old file up under the artifact-backups folder and replaces it atomically (overwritten/backupPath returned per shot). Scroll positions are clamped to the view's real scrollbar range and reported back in scrollInfo; PrintWindow failures are reported as E_CAPTURE_FAILED instead of returning blank images. Returns shots[] plus top-level fields for the first shot (pngPath/width/height/openedPou/scrollInfo/overwritten/backupPath).",
+                Schema(new JsonObject
+                {
+                    ["projectPath"] = Prop("string", "Absolute path to the .hcpp, .hcp project or project directory."),
+                    ["pouName"] = Prop("string", "POU to show (e.g. 'MAIN', 'SBR_060_自动D'). Default 'MAIN'."),
+                    ["shots"] = new JsonObject
+                    {
+                        ["type"] = "array",
+                        ["description"] = "Optional batch list captured in a single AutoShop launch: [{pouName, scroll?, outputPng?}]. Overrides pouName/pouNames.",
+                        ["items"] = new JsonObject
+                        {
+                            ["type"] = "object",
+                            ["properties"] = new JsonObject
+                            {
+                                ["pouName"] = Prop("string", "POU to show."),
+                                ["scroll"] = Prop("string", "Scroll position for this shot (defaults to the top-level 'scroll')."),
+                                ["outputPng"] = Prop("string", "PNG output path for this shot (default: temp captures folder). Must end with .png, be outside the source project directory, and not duplicate another shot's target; an existing file requires overwrite=true.")
+                            }
+                        }
+                    },
+                    ["pouNames"] = new JsonObject
+                    {
+                        ["type"] = "array",
+                        ["description"] = "Optional batch list of POU names, each captured with the top-level scroll/crop in one AutoShop launch.",
+                        ["items"] = new JsonObject { ["type"] = "string" }
+                    },
+                    ["outputPng"] = Prop("string", "Optional PNG output path (single-shot only; default: %TEMP%/InovanceAutoshopMcp/captures/<project>_<pou>[_<crop/scroll>]_<timestamp>.png). Must end with .png and be outside the source project directory; an existing file requires overwrite=true."),
+                    ["overwrite"] = Prop("boolean", "Default false: an existing explicit outputPng target returns OUTPUT_EXISTS. true backs the old file up under the artifact-backups folder first, then replaces it atomically (reported as overwritten/backupPath)."),
+                    ["scroll"] = Prop("string", "'top' (default), 'bottom' (clamped to the last scrollable position), 'none', 'page:<n>' (n page-downs from top, clamped), or 'ratio:<0..1>' (fraction of the scrollbar range, e.g. 'ratio:0.5' = middle). The settled position is returned in scrollInfo."),
+                    ["crop"] = Prop("string", "'window' (default: whole AutoShop window) or 'ladder' (ladder view area only, excluding toolbars/tree/title bar)."),
+                    ["windowWidth"] = Prop("integer", "Target client (content) width of the hidden capture window (default 1600, clamp 640..3840). Clamped to the primary display if larger; the actual outer size is returned in width/height and any clamping in warnings."),
+                    ["windowHeight"] = Prop("integer", "Target client (content) height of the hidden capture window (default 1000, clamp 480..2160). Clamped to the primary display if larger."),
+                    ["timeoutSeconds"] = Prop("integer", "Seconds to wait for AutoShop to open the copied project (default 30, clamp 5..120).")
+                }, ["projectPath"])
+            ),
+            new(
+                "autoshop_gui_probe",
+                "gui_probe",
+                "Read-only probe of the AutoShop GUI on a private invisible desktop (same session mechanism as autoshop_capture_ladder, single launch, temp project copy, source project never opened or modified). Opens the project and reports: mainWindow info (class/title/pid/rect/clientSize/enabled), all desktop windows, the child-window tree (dock panes, toolbars, tree views, edits, grids...), the classic HMENU menu tree when the AutoShop version exposes one (AutoShop 4.12 returns no classic menu: its menu bar is a toolbar child window, noted in menuNote), treeItemCount/treeItemCaptions (expanded project-tree item captions read cross-process via TVM_GETITEMW), auto-closed acknowledgement dialogs, blocking dialogs (E_BLOCKING_DIALOG) and stage timings. Use it to discover UI entry points before building GUI-backed tools. Does not write the source project or produce output files (a temp copy is created under %TEMP% and deleted afterwards).",
+                Schema(new JsonObject
+                {
+                    ["projectPath"] = Prop("string", "Absolute path to the .hcpp, .hcp project or project directory (opened as a temp copy)."),
+                    ["includeChildren"] = Prop("boolean", "Include the child-window tree of the main frame (class/text/ctrlId/rect/visible/enabled). Default true."),
+                    ["includeMenus"] = Prop("boolean", "Include the classic GetMenu menu tree (null when the window has no HMENU). Default true."),
+                    ["maxChildren"] = Prop("integer", "Maximum child windows returned (default 300, clamp 1..2000)."),
+                    ["timeoutSeconds"] = Prop("integer", "Seconds to wait for AutoShop to open the copied project (default 30, clamp 5..120).")
+                }, ["projectPath"])
+            ),
+            new(
                 "autoshop_read_pou",
                 "read_pou",
                 "Read a single POU or data type (.LD Ladder decompiled to IL, .ST subroutine/interrupt, ST or LD .FB Function Block, ST or LD .FC Function, .enum, or .stru) from an .hcp or .hcpp project.",
@@ -428,9 +599,25 @@ public static class McpToolCatalog
                 }, ["projectPath", "pouName"])
             ),
             new(
+                "autoshop_read_ladder_structure",
+                "read_ladder_structure",
+                "Read-only structural observation of ladder POU(s) in an Inovance project: element and connector membership, geometry, STB/EXECUTE code length/sha/geometry/signatures, connector clusters and vtable counts. The network ordinal is not a native fact: only connector clusters and y-overlap inference are reported, always marked uncertain. This tool does not open the project in the AutoShop GUI, does not save, convert, rebuild IL, or modify any project file; a clean read does not prove logic semantics, compilation, or online state.",
+                Schema(new JsonObject
+                {
+                    ["projectPath"] = Prop("string", "Absolute path to the .hcpp archive, .hcp file, or project folder."),
+                    ["pouNames"] = new JsonObject
+                    {
+                        ["type"] = "array",
+                        ["description"] = "Optional POU name / file name / stem filters; omit to inspect every ladder POU in the project.",
+                        ["items"] = new JsonObject { ["type"] = "string" }
+                    },
+                    ["includeRawElements"] = Prop("boolean", "Optional. Include raw per-element/STB code-head preview detail (default: false). STB code length/hash/geometry/signatures are always reported regardless of this flag.")
+                }, ["projectPath"])
+            ),
+            new(
                 "autoshop_upsert_st_pou",
                 "upsert_st_pou",
-                "Create or update a Structured Text Subroutine (.ST, pouKind='SBR'), ST Interrupt POU (.ST, pouKind='INT'), custom Function Block (.FB, pouKind='FB'), or custom Function (.FC, pouKind='FC') with formal parameters on H5U / Easy500 / Easy300 / ITU7000 projects.",
+                "Create or update a Structured Text Subroutine (.ST, pouKind='SBR'), ST Interrupt POU (.ST, pouKind='INT'), custom Function Block (.FB, pouKind='FB'), or custom Function (.FC, pouKind='FC') with formal parameters on H5U / Easy500 / Easy300 / ITU7000 projects. Creating a POU whose name already exists as another POU (for example an SBR and FB with the same name, or FB/FC/INT named MAIN) is rejected before commit with code POU_NAME_CONFLICT. Only a main/SBR write named MAIN reuses the existing ProgType=0 main node, preserves ProgType=0, replaces MAIN.LD with MAIN.ST and removes the old main file; FB/FC/INT named MAIN leave the main node untouched. Code containing a NUL character (U+0000) is rejected before commit with code INVALID_ARGUMENT and the line/column of the first NUL, because AutoShop's ST compiler silently truncates code at NUL and reports no error; the project is left unchanged. Response includes POU file before/after SHA256, hcpNode metadata and (for MAIN conversion) replacedFile/replacedFileBeforeSha256 for field diagnostics.",
                 Schema(new JsonObject
                 {
                     ["projectPath"] = Prop("string", "Absolute path to the .hcpp or .hcp project."),
@@ -440,6 +627,7 @@ public static class McpToolCatalog
                     ["interruptEvent"] = Prop("string", "When pouKind='INT': interrupt event name (e.g. 'TIMED_1'..'TIMED_4', 'X0'..'X3')."),
                     ["eventId"] = Prop("integer", "Optional explicit numeric interrupt event ID."),
                     ["timerMs"] = Prop("integer", "Timed interrupt period in milliseconds when pouKind='INT'."),
+                    ["replaceParameters"] = Prop("boolean", "Existing FB/FC only: explicitly allow replacing the entire parameter and local variable table (default: false). Omit parameters to preserve the existing table; passing parameters without replaceParameters=true returns REPLACE_PARAMETERS_REQUIRED and leaves the project unchanged."),
                     ["parameters"] = new JsonObject
                     {
                         ["type"] = "array",
@@ -498,41 +686,117 @@ public static class McpToolCatalog
             new(
                 "autoshop_export_hmi_tags",
                 "export_hmi_tags",
-                "Export all PLC global variables (expanding STRUCT fields) or H3U symbols with automatic Inovance Modbus address mapping into Weintek EasyBuilder Pro CSV ('ebpro_csv'), Inovance InoTouch / AutoShop standard CSV ('autoshop_csv'), or JSON.",
+                "Export all PLC global variables (expanding STRUCT fields) or H3U symbols with automatic Inovance Modbus address mapping into Weintek EasyBuilder Pro CSV ('ebpro_csv'), Inovance InoTouch / AutoShop standard CSV ('autoshop_csv'), or JSON. Read-only by default: the native session runs in a throwaway temp copy and the source project is never modified. Only writeBack=true runs the native session against the project directory itself (legacy behaviour) and rewrites .gvt/.csv/varid.vid etc.; that mode takes a full backup first and reports sourceModified/modifiedFiles/backupPath.",
                 Schema(new JsonObject
                 {
                     ["projectPath"] = Prop("string", "Absolute path to the .hcpp or .hcp project."),
                     ["format"] = Prop("string", "'ebpro_csv' (Weintek EasyBuilder Pro, default), 'autoshop_csv' (InoTouch / AutoShop standard CSV), or 'json'."),
                     ["plcDeviceName"] = Prop("string", "PLC device name column for EBPro CSV (default: 'Inovance_PLC')."),
                     ["onlyMappedOrHmi"] = Prop("boolean", "If true, export only soft-element-mapped or HMI/g_-prefixed tags (default: false)."),
-                    ["outputPath"] = Prop("string", "Optional file path to save the exported CSV/JSON file (UTF-8 with BOM for Excel/EBPro compatibility).")
+                    ["outputPath"] = Prop("string", "Optional file path to save the exported CSV/JSON file (UTF-8 with BOM for Excel/EBPro compatibility)."),
+                    ["writeBack"] = Prop("boolean", "Default false: run the native session in a temp copy (source untouched). true: legacy write-back mode, the native init/address allocation rewrites project files; a backup is taken first and modifiedFiles lists every changed file."),
+                    ["backupRoot"] = Prop("string", "Optional backup root directory for writeBack=true (default: %LOCALAPPDATA%\\InovanceAutoshopMcp\\backups).")
+                }, ["projectPath"])
+            ),
+            new(
+                "autoshop_export_hmi_variables",
+                "export_hmi_variables",
+                "Headless, read-only export of InoTouch / AutoShop native 'Export as HMI variable' CSV (GBK, CRLF, 13 columns, protocol-specific AutoShop header: H5uTcpMonitor for H5U-series projects, EasyMonitor for Easy/H6U-series projects) for the selected variable tables: all project global variable tables (allTables=true: MainVar + all .gvt tables recorded in the project, equivalent to checking every global variable table in AutoShop's native export dialog), all .gvt tables in a folder from folder.txt (folderName, optional case-insensitive tablePrefix; empty prefix exports every table in the folder without assuming any naming convention), or an explicit tables list. Arrays and structs expand to one row per leaf element/member with native UB/UW hex addresses, matching AutoShop's native export. Runs the native headless compile inside a private temporary copy when the project content changed since the last successful compile (content fingerprint cache under %LOCALAPPDATA%\\InovanceAutoshopMcp\\hmi-addr-cache); a failed compile aborts the export with COMPILE_FAILED and untrustworthy addresses abort with ADDR_UNALLOCATED / ADDR_CONFLICT. Source project files are never modified. Output policy: outputPath must be outside the project by default (OUTPUT_INSIDE_SOURCE); allowInsideProject=true permits only declared artifact paths under the project (exports/, hmi_exports/, reports/.csv); existing project files are never overwritten (SOURCE_FILE_OVERWRITE_FORBIDDEN); overwriting an existing output requires overwrite=true and backs the old file up first. Test-only override env vars (INOVANCE_MCP_HMI_TEST_TYPE_OVERRIDE/ADDR_OVERRIDE/BITLEN_OVERRIDE) are ignored unless INOVANCE_MCP_ENABLE_TEST_HOOKS=1 is explicitly set; never set them in production.",
+                Schema(new JsonObject
+                {
+                    ["projectPath"] = Prop("string", "Absolute path to the .hcp/.hcpp project or project directory."),
+                    ["allTables"] = Prop("boolean", "If true export all project global variable tables (MainVar + all .gvt tables recorded in the project), equivalent to checking every global variable table in AutoShop's native export dialog. Cannot be combined with folderName or tables."),
+                    ["folderName"] = Prop("string", "Variable folder name from folder.txt (e.g. 'FU002触摸屏变量'). Exports all .gvt tables in that folder; narrow with optional tablePrefix. Takes precedence over 'tables'."),
+                    ["tablePrefix"] = Prop("string", "Optional case-insensitive prefix filter for folderName (e.g. 'H_'). Omit or empty to export every .gvt table in the folder regardless of naming. Only valid together with folderName."),
+                    ["tables"] = Prop("string", "Optional comma-separated list of table names (e.g. 'H_IO,H_手动' or arbitrary names) instead of folderName."),
+                    ["outputPath"] = Prop("string", "Absolute path of the CSV file to write (atomic temp file + replace). Default: must be outside the source project directory (otherwise OUTPUT_INSIDE_SOURCE); UNC/device paths are rejected (UNSUPPORTED_PATH)."),
+                    ["overwrite"] = Prop("boolean", "If true overwrite an existing output file after backing it up under %LOCALAPPDATA%\\InovanceAutoshopMcp\\artifact-backups (returns overwritten, targetBackupPath, sha256Before, artifactManifest, artifactLogPath; OVERWRITE_BACKUP_FAILED if the backup cannot be written). Default false: existing file returns OUTPUT_EXISTS."),
+                    ["allowInsideProject"] = Prop("boolean", "Opt-in (default false) allowing the output inside the project directory only when its relative path matches a declared artifact pattern (exports/*.csv, exports/**/*.csv, hmi_exports/*.csv, hmi_exports/**/*.csv, reports/*.csv, reports/**/*.csv). Existing non-artifact project files (folder.txt, .hcp, .hcpp, .gvt, .stru, POUs) can never be overwritten (SOURCE_FILE_OVERWRITE_FORBIDDEN); junctions/symlinks inside the project are rejected (OUTPUT_INSIDE_SOURCE)."),
+                    ["addressSync"] = Prop("string", "auto (default): compile in the temporary copy only when the content fingerprint has no successful cached compile; always: always compile; never: skip compile and use the saved address map / session addresses as-is.")
+                }, ["projectPath", "outputPath"])
+            ),
+            new(
+                "autoshop_diff_project",
+                "diff_project",
+                "Read-only two-layer diff of an AutoShop project against a baseline (another project directory, .hcp, .hcpp or backup copy): raw file changes (every file, any extension: path/size/sha256 added/removed/modified) AND normalized semantic changes (POUs, variable tables, structs, enums, hardware, motion axes, HMI folder mapping). Never opens or writes the source project; optional JSON/HTML report must be outside the source/baseline directories and is protected by overwrite=false (OUTPUT_EXISTS / OUTPUT_INSIDE_SOURCE).",
+                Schema(new JsonObject
+                {
+                    ["projectPath"] = Prop("string", "Path to the project to check: project directory, .hcp file, or .hcpp archive (relative or absolute; UNC paths are rejected)."),
+                    ["baselinePath"] = Prop("string", "Baseline to compare against: project directory, .hcp file, .hcpp archive, or backup copy. Missing baseline returns BASELINE_NOT_FOUND."),
+                    ["scopes"] = new JsonObject
+                    {
+                        ["type"] = "array",
+                        ["description"] = "Optional semantic scopes to compare (default: all): 'pou', 'variables', 'structs', 'enums', 'hardware', 'axes', 'folders'.",
+                        ["items"] = new JsonObject { ["type"] = "string" }
+                    },
+                    ["outputPath"] = Prop("string", "Optional report file path (must be outside the source and baseline project directories; existing file returns OUTPUT_EXISTS unless overwrite=true)."),
+                    ["format"] = Prop("string", "'json' (default) or 'html' report format."),
+                    ["overwrite"] = Prop("boolean", "If true, overwrite an existing report file (default: false).")
+                }, ["projectPath", "baselinePath"])
+            ),
+            new(
+                "autoshop_verify_project",
+                "verify_project",
+                "Independent read-only verification of an AutoShop project inside clean temp copies: .hcp/.hcpp unpack + readback of every POU, variable table, struct, enum, axis/hardware config and HMI folder mapping; static consistency checks (call arguments, axes, addresses); real native compile on a second fresh copy; full-directory source fingerprint before/after (mtime + sha256 + file list) proving the source was not modified. Never reports unexecuted checks as passed: compile=false yields compile.status='skipped' and verification.passed=false; compile.passed is true only when ok=true and errorCount=0.",
+                Schema(new JsonObject
+                {
+                    ["projectPath"] = Prop("string", "Path to the project to verify: project directory, .hcp file, or .hcpp archive."),
+                    ["baselinePath"] = Prop("string", "Optional baseline (directory/.hcp/.hcpp) to semantically diff against the verified project; reported in baselineDiff."),
+                    ["compile"] = Prop("boolean", "Run AutoShop's native headless compiler on a fresh temp copy (default: true). When false, compile.status='skipped' and verification.passed=false."),
+                    ["readback"] = Prop("boolean", "Perform independent readback on a temp copy (default: true). When false, readback checks are 'skipped' and verification.passed=false."),
+                    ["strict"] = Prop("boolean", "When true (default) static warnings also fail verification; when false only severity=error findings fail."),
+                    ["reportPath"] = Prop("string", "Optional report file path outside the source project (OUTPUT_INSIDE_SOURCE otherwise). Existing report returns OUTPUT_EXISTS unless overwrite=true; overwriting backs the old report up first (artifact manifest with before/after hashes + backupPath)."),
+                    ["reportFormat"] = Prop("string", "'json' (default) or 'html'."),
+                    ["overwrite"] = Prop("boolean", "If true, overwrite an existing report after backing it up to %LOCALAPPDATA%\\InovanceAutoshopMcp\\artifact-backups (default false). Result includes artifactManifest and artifactLogPath.")
+                }, ["projectPath"])
+            ),
+            new(
+                "autoshop_review_project",
+                "review_project",
+                "Read-only static review of an AutoShop project returning ruleId, severity, location (POU / variable table / file), line or address, source snippet and explanation. Rules: MULTI_WRITE (duplicate coils / multiple drivers), UNDEFINED_VARIABLE, UNDEFINED_FB, UNDEFINED_MEMBER, CALL_ARG_MISMATCH (argument count/order vs FB/FC interface), AXIS_MISMATCH / AXIS_OUT_OF_RANGE (MC_* Axis operand), VAR_ADDR_DUPLICATE / VAR_ADDR_OVERLAP, FOLDER_MISMATCH (folder.txt vs .gvt ownership), EXPANSION_DUPLICATE / EXPANSION_ADDR_CONFLICT (struct/array expansion), POU_NAME_DUPLICATE (same executable POU caption used by multiple file nodes), POU_NODE_INVALID (.hcp POU node FileType/ProgType/POUID mismatch or missing/duplicate main program node). Static review cannot replace native compilation and on-site PLC verification; nothing is auto-fixed and the project is never modified.",
+                Schema(new JsonObject
+                {
+                    ["projectPath"] = Prop("string", "Path to the project to review: project directory, .hcp file, or .hcpp archive."),
+                    ["rules"] = new JsonObject
+                    {
+                        ["type"] = "array",
+                        ["description"] = "Optional subset of ruleIds to run (default: all rules).",
+                        ["items"] = new JsonObject { ["type"] = "string" }
+                    },
+                    ["reportPath"] = Prop("string", "Optional report file path outside the source project (OUTPUT_INSIDE_SOURCE otherwise). Existing report returns OUTPUT_EXISTS unless overwrite=true; overwriting backs the old report up first (artifact manifest with before/after hashes + backupPath)."),
+                    ["reportFormat"] = Prop("string", "'json' (default) or 'html'."),
+                    ["overwrite"] = Prop("boolean", "If true, overwrite an existing report after backing it up to %LOCALAPPDATA%\\InovanceAutoshopMcp\\artifact-backups (default false). Result includes artifactManifest and artifactLogPath.")
                 }, ["projectPath"])
             ),
             new(
                 "autoshop_compile_project",
                 "compile_project",
-                "Run AutoShop's 100% native headless compiler pipeline (CSTCompiler + CH530Compiler + LLVM StLang.exe + ld.lld.exe with live Motion Axis callback for H5U/Easy; CH123UCompiler for H3U/H2U/H1U) with zero GUI windows. Returns error/warning diagnostics, exact ST/LD line numbers, step/memory statistics, and generated .prg artifacts.",
+                "Run AutoShop's 100% native headless compiler pipeline (CSTCompiler + CH530Compiler + LLVM StLang.exe + ld.lld.exe with live Motion Axis callback for H5U/Easy; CH123UCompiler for H3U/H2U/H1U) with zero GUI windows. Returns error/warning diagnostics, exact ST/LD line numbers, step/memory statistics, and generated .prg artifacts. Compilation runs in a temp shadow copy (the source project is not rewritten); returned artifact paths are relative to that copy, which is always deleted after the call; with keepArtifacts=true a successful compile first copies Output.prg / userprog.prg / Compile/** into <projectDir>\\<artifactFolder>\\ (default B_AI), backing up overwritten files to artifact-backups and returning keptArtifacts/artifactManifest. The legacy packHcpp flag is accepted for caller compatibility but ignored: this tool never repacks .hcpp (the response always reports hcppPath=null and the source archive is left untouched). For H530 models whose series is outside the ST registration whitelist (Easy500Series/Easy300Series/H5USeries/ITU7000Series) the call fails with code ST_SERIES_NOT_SUPPORTED instead of silently skipping registration.",
                 Schema(new JsonObject
                 {
                     ["projectPath"] = Prop("string", "Absolute path to the .hcpp or .hcp project."),
-                    ["packHcpp"] = Prop("boolean", "Optional override for .hcpp repacking after compile.")
+                    ["packHcpp"] = Prop("boolean", "Ignored legacy flag, accepted for caller compatibility. compile_project always compiles in a temp shadow copy and never repacks .hcpp; the response hcppPath is always null and no source file or archive is modified."),
+                    ["keepArtifacts"] = Prop("boolean", "Default false: shadow copy is deleted after compile and nothing is written to the project. true: on a successful compile copy Output.prg / userprog.prg / Compile/** into <projectDir>\\<artifactFolder>\\ and return keptArtifacts + artifactManifest + artifactLogPath (existing files there are backed up to artifact-backups first)."),
+                    ["artifactFolder"] = Prop("string", "Folder name inside the project directory used when keepArtifacts=true (default 'B_AI'; renamable). Must be a single folder name: no path separators, drive/UNC prefix, '.'/'..', wildcards, trailing dot/space, reserved Windows device names, or reserved project folders (Compile/Temp/STTemp). Ignored when keepArtifacts is false.")
                 }, ["projectPath"])
             ),
             new(
                 "autoshop_build_project",
                 "build_project",
-                "High-level declarative one-shot PLC project builder: creates a clean .hcp/.hcpp project for any Inovance model, imports .flib libraries, configures Ethernet/Modbus-TCP/COM-RTU/GL20 modules and Pulse/Virtual/EtherCAT motion axes, authors ENUMs, STRUCTs, ST & LD Functions (.FC) and Function Blocks (.FB), multi-GVT Global Variables (including 1D-3D ARRAYs, FB instances, RETAIN, soft elements), Interrupts (INT_*), Subroutines (SBR_*), and MAIN.LD in strict dependency order, runs native headless compilation, optionally exports HMI tags, and packs the verified .hcpp deliverable.",
+                "High-level declarative one-shot PLC project builder: creates a clean .hcp/.hcpp project for any Inovance model, imports .flib libraries, configures Ethernet/Modbus-TCP/COM-RTU/GL20 modules and Pulse/Virtual/EtherCAT motion axes, authors ENUMs, STRUCTs, ST & LD Functions (.FC) and Function Blocks (.FB), multi-GVT Global Variables (including 1D-3D ARRAYs, FB instances, RETAIN, soft elements), Interrupts (INT_*), Subroutines (SBR_*), and MAIN.LD in strict dependency order, runs native headless compilation, optionally exports HMI tags, and packs the verified .hcpp deliverable. writeMode=buildOutput: rebuilding an existing project target requires confirm=true (otherwise CONFIRM_REQUIRED); with confirm=true a full backup is created first (backupId/backupPath) and the replaced files are listed as overwrittenExistingProject.",
                 Schema(new JsonObject
                 {
-                    ["projectPath"] = Prop("string", "Target .hcpp or .hcp output path."),
+                    ["projectPath"] = Prop("string", "Target .hcpp or .hcp output path. An existing project is rebuilt only with confirm=true by default (unless worker env AUTOSHOP_LEGACY_COMPAT=1 is set and confirm is omitted); otherwise the call fails with CONFIRM_REQUIRED and writes nothing."),
                     ["model"] = Prop("string", "Target PLC model (e.g. 'H5U', 'Easy521', 'Easy320', 'H3U-3232MT', 'H2U-XP')."),
+                    ["confirm"] = Prop("boolean", "Required true when the target already contains an existing project (writeMode=buildOutput rebuilds from scratch). A full backup is created before overwriting and the replaced files are returned. Legacy compatibility: with worker env AUTOSHOP_LEGACY_COMPAT=1 an omitted confirm is accepted for an existing target; explicit confirm=false is still rejected."),
+                    ["backupRoot"] = Prop("string", "Optional backup root OUTSIDE the target project directory for the pre-build overwrite backup (default: %LOCALAPPDATA%\\InovanceAutoshopMcp\\backups)."),
                     ["description"] = Prop("string", "Optional engineering project description."),
                     ["libraries"] = new JsonObject { ["type"] = "array", ["description"] = "Optional array of .flib file paths to import." },
                     ["hardware"] = new JsonObject { ["type"] = "object", ["description"] = "Optional hardware config object (plcIp, subnetMask, gateway, modbusTcpPort, comPorts, localModules)." },
                     ["motionAxes"] = new JsonObject { ["type"] = "array", ["description"] = "Optional array of Motion Control axes (same schema as autoshop_configure_motion_axes)." },
                     ["etherCatCycleUs"] = Prop("integer", "Optional EtherCAT/motion task cycle in microseconds (default 2000)."),
                     ["enums"] = new JsonObject { ["type"] = "array", ["description"] = "Optional array of ENUM definitions (same schema as autoshop_upsert_enums)." },
-                    ["structs"] = new JsonObject { ["type"] = "array", ["description"] = "Optional array of STRUCT definitions (same schema as autoshop_upsert_structs)." },
+                    ["structs"] = new JsonObject { ["type"] = "array", ["description"] = "Optional array of STRUCT definitions (same schema as autoshop_upsert_structs; member 'initValue' is not persisted in AutoShop .stru and is ignored, with each ignored value returned in the build_project result's top-level 'warnings' as STRUCT_MEMBER_INIT_VALUE_IGNORED — set initial values on variables/FB instances instead)." },
                     ["variableTables"] = new JsonObject
                     {
                         ["type"] = "array",
@@ -557,6 +821,7 @@ public static class McpToolCatalog
                                 ["networks"] = new JsonObject { ["type"] = "array", ["description"] = "Structured Ladder networks when language='LD'." },
                                 ["il"] = Prop("string", "Raw Ladder IL text when language='LD'."),
                                 ["code"] = Prop("string", "ST source code when language='ST'."),
+                                ["replaceParameters"] = Prop("boolean", "Explicitly allow full parameter and local table replacement on this existing FB/FC (default: false)."),
                                 ["parameters"] = new JsonObject { ["type"] = "array", ["description"] = "Formal parameters when kind='FB' or 'FC'." }
                             },
                             ["required"] = new JsonArray("name")
@@ -568,6 +833,140 @@ public static class McpToolCatalog
                 }, ["projectPath", "model", "pous"])
             )
         };
+        return WithTransactionLayer(tools);
+    }
+
+    // P0-B: machine-readable write metadata on tool schemas (writeMode / allowedInsideProject /
+    // allowedArtifactGlobs / requiresConfirm), transactional optional args on source-mutating tools,
+    // and the four transaction tools prepare_edit / apply_edit / cancel_edit / restore_backup.
+    private static IReadOnlyList<McpToolDefinition> WithTransactionLayer(List<McpToolDefinition> tools)
+    {
+        string[] sourceMutators =
+        {
+            "autoshop_upsert_enums", "autoshop_upsert_structs", "autoshop_upsert_variables",
+            "autoshop_upsert_variable_data_values", "autoshop_delete_variables", "autoshop_write_ladder_il",
+            "autoshop_convert_ladder_inplace", "autoshop_upsert_st_pou", "autoshop_delete_pou",
+            "autoshop_rename_pou", "autoshop_import_library", "autoshop_configure_motion_axes",
+            "autoshop_configure_hardware"
+        };
+        string[] confirmRequired = { "autoshop_delete_variables", "autoshop_delete_pou", "autoshop_rename_pou", "autoshop_convert_ladder_inplace" };
+        string[] sourceGlobs =
+        {
+            "*.hcp", "*.hcpp", "*.gvt", "*.gdt", "*.fbi", "*.fci", "*.stru", "*.enum",
+            "*.ld", "*.st", "*.fb", "*.fc", "*.flib", "*.libtemp",
+            "*.xml", "*.sdt", "*.ini", "*.csv", "*.am", "*.ab", "*.bin", "*.dat", "*.txt",
+            "*.vi", "*.foid", "*.vid", "*.ecgvt"
+        };
+        string[] artifactGlobs = { "exports/*.csv", "exports/**/*.csv", "hmi_exports/*.csv", "hmi_exports/**/*.csv", "reports/*.csv", "reports/**/*.csv" };
+        string[] artifactTools = { "autoshop_export_hmi_variables", "autoshop_diff_project", "autoshop_verify_project", "autoshop_review_project", "autoshop_review_modbus_mappings" };
+
+        JsonArray ToArr(IEnumerable<string> xs)
+        {
+            var a = new JsonArray();
+            foreach (string x in xs) a.Add(x);
+            return a;
+        }
+
+        foreach (McpToolDefinition t in tools)
+        {
+            if (t.InputSchema["properties"] is not JsonObject props) continue;
+            if (sourceMutators.Contains(t.Name, StringComparer.OrdinalIgnoreCase))
+            {
+                t.InputSchema["x-writeMode"] = "sourceMutation";
+                t.InputSchema["x-allowedInsideProject"] = "never";
+                t.InputSchema["x-allowedSourceGlobs"] = ToArr(sourceGlobs);
+                t.InputSchema["x-allowedArtifactGlobs"] = new JsonArray();
+                t.InputSchema["x-requiresConfirm"] = confirmRequired.Contains(t.Name, StringComparer.OrdinalIgnoreCase);
+                props["dryRun"] = Prop("boolean", "Transactional preview: run the tool on a private staging copy, return the predicted change set/fingerprint and leave the source project untouched (default: false).");
+                props["confirm"] = Prop("boolean", "Required true for destructive tools (delete_variables, delete_pou, rename_pou, convert_ladder_inplace); otherwise the call fails with CONFIRM_REQUIRED and changes nothing. Legacy compatibility: with worker env AUTOSHOP_LEGACY_COMPAT=1 an omitted confirm is accepted for delete_variables/delete_pou/rename_pou only (explicit confirm=false is still rejected; convert_ladder_inplace remains strict).");
+                props["backupRoot"] = Prop("string", "Optional backup root OUTSIDE the source project directory (default: %LOCALAPPDATA%\\InovanceAutoshopMcp\\backups). Backs up the full project before commit; returns backupId/backupPath.");
+                props["verify"] = Prop("boolean", "Run an isolated readback verification of the staged project before commit (default: true). A failed readback aborts with VERIFICATION_FAILED and the source project stays unchanged.");
+            }
+            else if (artifactTools.Contains(t.Name, StringComparer.OrdinalIgnoreCase))
+            {
+                t.InputSchema["x-writeMode"] = "artifactOutput";
+                t.InputSchema["x-allowedInsideProject"] = t.Name == "autoshop_export_hmi_variables" ? "conditional" : "never";
+                t.InputSchema["x-allowedArtifactGlobs"] = ToArr(artifactGlobs);
+                t.InputSchema["x-requiresConfirm"] = false;
+            }
+            else if (t.Action is "create_project" or "build_project")
+            {
+                t.InputSchema["x-writeMode"] = t.Action == "create_project" ? "newProject" : "buildOutput";
+                t.InputSchema["x-allowedInsideProject"] = "always";
+                t.InputSchema["x-requiresConfirm"] = false;
+            }
+            else
+            {
+                t.InputSchema["x-writeMode"] = "readOnly";
+                t.InputSchema["x-allowedInsideProject"] = "never";
+                t.InputSchema["x-requiresConfirm"] = false;
+            }
+        }
+
+        tools.Add(new McpToolDefinition(
+            "autoshop_prepare_edit",
+            "prepare_edit",
+            "Prepare a transactional edit plan without touching the source project: whitelisted write-tool operations (upsert_*/delete_*/write_ladder_il/rename_pou/import_library/configure_*/convert_ladder_inplace) are replayed on a private staging clone; returns planId, expiry, baseline fingerprint, full backup (backupId/backupPath), writeMode/allowedWriteScope, expectedChangedFiles/expectedArtifacts, verification, semanticChanges (model-level diff: POUs/variables/structs/enums/hardware/axes; convert-only plans containing only convert_ladder_inplace skip native semantic diff and return available=false with reason) and destructive/requiresConfirm flags. With compile=true the real headless compiler also runs on the staged copy (compilation node; failure returns VERIFICATION_FAILED and creates no plan). Plans live under %LOCALAPPDATA%\\InovanceAutoshopMcp\\plans (override with AUTOSHOP_TX_HOME). Applying requires apply_edit with the same planId.",
+            Schema(new JsonObject
+            {
+                ["projectPath"] = Prop("string", "Target AutoShop project: .hcp file, project directory, or .hcpp archive."),
+                ["operations"] = new JsonObject
+                {
+                    ["type"] = "array",
+                    ["description"] = "Ordered write operations: [{ tool: 'upsert_st_pou', args: {...} }]. Only whitelisted write tools are allowed; every operation targets the plan project (a foreign projectPath is rejected).",
+                    ["items"] = new JsonObject
+                    {
+                        ["type"] = "object",
+                        ["properties"] = new JsonObject
+                        {
+                            ["tool"] = Prop("string", "Write tool name without the autoshop_ prefix, e.g. 'upsert_st_pou', 'upsert_variables', 'delete_variables', 'delete_pou', 'rename_pou'."),
+                            ["args"] = new JsonObject { ["type"] = "object", ["description"] = "Arguments for the write tool (projectPath is managed by the plan)." }
+                        },
+                        ["required"] = new JsonArray("tool")
+                    }
+                },
+                ["backupRoot"] = Prop("string", "Optional backup root outside the project directory (default: %LOCALAPPDATA%\\InovanceAutoshopMcp\\backups)."),
+                ["allowDestructive"] = Prop("boolean", "Pre-approve destructive operations (delete/overwrite) at prepare time; otherwise the plan sets requiresConfirm=true and apply_edit needs confirm=true."),
+                ["verify"] = Prop("boolean", "Run isolated readback verification of the staged result during prepare (default: true)."),
+                ["compile"] = Prop("boolean", "Also run the real headless native compiler on an isolated copy of the staged result during prepare and again before commit in apply_edit (default: false). Compile failure returns VERIFICATION_FAILED and nothing is committed to the source project."),
+                ["ttlMinutes"] = Prop("integer", "Plan validity in minutes (default: 30, 1..1440). Expired plans return PLAN_EXPIRED on apply.")
+            }, new[] { "projectPath", "operations" })
+        ));
+
+        tools.Add(new McpToolDefinition(
+            "autoshop_apply_edit",
+            "apply_edit",
+            "Apply a prepared edit plan to the source project with the P0-B transaction guarantees: project lock (PROJECT_LOCKED), baseline fingerprint check (PLAN_STALE), expiry check (PLAN_EXPIRED), destructive confirmation (CONFIRM_REQUIRED), replay on a fresh staging clone, comparison of every actual file change against the plan's expectedChangedFiles/expectedArtifacts (any undeclared change returns UNEXPECTED_SOURCE_MUTATION and nothing is committed), isolated readback verification (plus native compile when the plan was prepared with compile=true), full backup first, then file-level commit with automatic rollback (APPLY_FAILED_ROLLED_BACK / APPLY_FAILED_ROLLBACK_FAILED). Returns changedFiles, beforeSha256/afterSha256, sourceFilesChanged, artifactsCreated/Overwritten/Deleted, unexpectedChanges, verification, compilation (when compile=true), semanticChanges (planned model diff; available=false with reason for convert-only plans), rollback status and commitLogPath.",
+            Schema(new JsonObject
+            {
+                ["planId"] = Prop("string", "Plan id returned by autoshop_prepare_edit (e.g. 'plan-20261231-211500-ab12cd34')."),
+                ["confirm"] = Prop("boolean", "Required true when the plan is destructive and allowDestructive was not set at prepare time.")
+            }, new[] { "planId" })
+        ));
+
+        tools.Add(new McpToolDefinition(
+            "autoshop_cancel_edit",
+            "cancel_edit",
+            "Cancel (discard) an unapplied edit plan. Backups already created by prepare_edit are kept. Applied plans cannot be cancelled (returns PLAN_ALREADY_APPLIED; use restore_backup instead).",
+            Schema(new JsonObject
+            {
+                ["planId"] = Prop("string", "Plan id returned by autoshop_prepare_edit.")
+            }, new[] { "planId" })
+        ));
+
+        tools.Add(new McpToolDefinition(
+            "autoshop_restore_backup",
+            "restore_backup",
+            "Restore a project from a transaction backup: verifies the backup manifest/hashes first (BACKUP_MISMATCH if tampered), refuses cross-project restores, requires confirm=true (CONFIRM_REQUIRED), saves the current project as a pre-restore backup first, then restores every file and removes files created after the backup. Returns restoredFiles, removedFiles, beforeSha256/afterSha256, verifiedRestored and the pre-restore backup id.",
+            Schema(new JsonObject
+            {
+                ["backupId"] = Prop("string", "Backup id (e.g. 'bk-20261231-211500-ab12cd34') from prepare_edit, apply_edit or a previous write tool result."),
+                ["projectPath"] = Prop("string", "Project the backup belongs to (.hcp file, directory or .hcpp). Must match the backup manifest project directory."),
+                ["confirm"] = Prop("boolean", "Must be true: restoring overwrites project files."),
+                ["backupRoot"] = Prop("string", "Optional custom backup root used when the backup was created with a non-default backupRoot.")
+            }, new[] { "backupId", "projectPath", "confirm" })
+        ));
+        return tools;
     }
 
     private static IReadOnlyList<McpResourceDefinition> BuildResources()

@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
@@ -33,6 +34,61 @@ public class CodecAndConfigUnitTests
         Assert.Contains(files, f => f.FileName == "E_Mode.enum" && f.FileType == 89);
         Assert.Contains(files, f => f.FileName == "FC_Calc.FC" && f.FileType == 82 && f.ProgType == 8);
         Assert.Contains(files, f => f.FileName == "INT_10MS.LD" && f.ProgType == 2 && f.PouId == 0x0201 && f.TimerMs == 10);
+    }
+
+    [Fact]
+    public void UpsertFileNode_PreservesMainProgramProgType_WhenWritingSbrIntoExistingMain()
+    {
+        var model = new PlcModelDescriptor("H5U", "H5U", "H5U", "H5U.dll", true, 200000, "H5U Series");
+        XDocument doc = HcpProjectXml.CreateCleanProjectDocument(model, "Main Test", "4.12.0.3", projectName: "MainProj");
+        // 模拟真实 H5U 工程的主程序节点：FileType=80 / ProgType=0 / FileName 为空 / POUID=0
+        XElement main = doc.Root!.Elements("file").Single(e => e.Attribute("id")?.Value == "1");
+        main.Element("FileType")!.Value = "80";
+        main.Element("ProgType")!.Value = "0";
+        main.Element("FileName")!.Value = "";
+        main.Element("POUID")!.Value = "0";
+
+        HcpFileRecord rec = HcpProjectXml.UpsertFileNode(doc, fileType: 80, progType: 1, caption: "MAIN", fileName: "MAIN.ST");
+
+        Assert.Equal(0, rec.ProgType);
+        Assert.Equal("MAIN.ST", rec.FileName);
+        Assert.Equal(0, rec.PouId);
+        XElement node = doc.Root.Elements("file").Single(e => e.Attribute("id")?.Value == "1");
+        Assert.Equal("0", node.Element("ProgType")?.Value);
+        Assert.Equal("80", node.Element("FileType")?.Value);
+        Assert.Equal("MAIN.ST", node.Element("FileName")?.Value);
+        Assert.Equal("0", node.Element("POUID")?.Value);
+
+        // 普通新建 SBR 仍为 ProgType=1
+        HcpFileRecord sbr = HcpProjectXml.UpsertFileNode(doc, fileType: 80, progType: 1, caption: "SubA", fileName: "SubA.ST");
+        Assert.Equal(1, sbr.ProgType);
+        Assert.Equal("1", doc.Root.Elements("file").Single(e => e.Element("FileName")?.Value == "SubA.ST").Element("ProgType")?.Value);
+    }
+
+    [Fact]
+    public void H530ProjectDocument_RegistersSystemLibraries()
+    {
+        var model = new PlcModelDescriptor("H6UA16", "H6UA16", "H6UA16", "H6UA16.dll", true, 200000, "Easy522");
+        XDocument doc = HcpProjectXml.CreateCleanProjectDocument(model, "SysLib Test", "4.12.0.3", projectName: "SysLibProj");
+        var files = HcpProjectXml.GetFileRecords(doc);
+        var fileElements = doc.Root!.Elements("file").ToList();
+
+        // 5 .flib + 6 libtemp(FileType 49) + 1 SUSERAXIS(FileType 51) on top of the 12 base entries.
+        Assert.Equal(24, files.Count);
+        Assert.Equal(5, files.Count(f => f.FileType == 48));
+        Assert.Equal(6, files.Count(f => f.FileType == 49));
+        Assert.Equal(1, files.Count(f => f.FileType == 51));
+        Assert.Equal(24, files.Select(f => f.Id).Distinct().Count());
+        Assert.Equal("24", doc.Root.Element("MaxFileID")?.Value);
+
+        Assert.Contains(files, f => f.FileName == "TRIG.flib" && f.FileType == 48 && f.Caption == "TRIG");
+        XElement trigTrigger = fileElements.Single(e => e.Element("FileName")?.Value == "TRIG-F_TRIG.libtemp");
+        Assert.Equal("49", trigTrigger.Element("FileType")?.Value);
+        Assert.Equal("TRIG-F_TRIG", trigTrigger.Element("Caption")?.Value);
+        Assert.Equal("1", trigTrigger.Element("SysSTFunc")?.Value);
+        XElement axisSub = fileElements.Single(e => e.Element("FileName")?.Value == "AXIS_CTRL-SUSERAXIS.libtemp");
+        Assert.Equal("51", axisSub.Element("FileType")?.Value);
+        Assert.Equal("0", axisSub.Element("SysSTFunc")?.Value);
     }
 
     [Theory]
@@ -116,6 +172,74 @@ public class CodecAndConfigUnitTests
     }
 
     [Fact]
+    public void ReadAxesFromProject_Utf8ChineseAxisName_DecodesCorrectly()
+    {
+        const string axisName = "AXIS_0左捆扎机";
+        string tmpDir = CreateAxisNameDat(Encoding.UTF8.GetBytes(axisName));
+        try
+        {
+            var axes = HardwareAndMotionConfig.ReadAxesFromProject(tmpDir);
+
+            Assert.Single(axes);
+            Assert.Equal(axisName, axes[0].Name);
+            Assert.Equal("EtherCAT", axes[0].AxisType);
+        }
+        finally
+        {
+            Directory.Delete(tmpDir, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void ReadAxesFromProject_GbkChineseAxisName_FallsBackWhenUtf8IsInvalid()
+    {
+        const string axisName = "AXIS_0左捆扎机";
+        byte[] gbkNameBytes = HcppContainer.GbkEncoding.GetBytes(axisName);
+
+        // The legacy GBK bytes for this Chinese axis name are not valid UTF-8; this keeps
+        // the decoder fallback path explicit instead of relying on replacement characters.
+        Assert.Throws<DecoderFallbackException>(() => new UTF8Encoding(false, true).GetString(gbkNameBytes));
+
+        string tmpDir = CreateAxisNameDat(gbkNameBytes);
+        try
+        {
+            var axes = HardwareAndMotionConfig.ReadAxesFromProject(tmpDir);
+
+            Assert.Single(axes);
+            Assert.Equal(axisName, axes[0].Name);
+            Assert.Equal("EtherCAT", axes[0].AxisType);
+        }
+        finally
+        {
+            Directory.Delete(tmpDir, recursive: true);
+        }
+    }
+
+    private static string CreateAxisNameDat(byte[] encodedName)
+    {
+        string tmpDir = Path.Combine(Path.GetTempPath(), "inovance_test_axis_name_" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(tmpDir);
+
+        using var ms = new MemoryStream();
+        WriteAxisTlv(ms, 0x70000000, BitConverter.GetBytes(1)); // axis table count = 1
+        WriteAxisTlv(ms, 0x80000000, BitConverter.GetBytes(0)); // axis record start
+        WriteAxisTlv(ms, 0x80000108, BitConverter.GetBytes(1)); // real EtherCAT axis
+        WriteAxisTlv(ms, 0x80000129, encodedName); // native axis name
+        File.WriteAllBytes(Path.Combine(tmpDir, "EtherCat.dat"), ms.ToArray());
+
+        return tmpDir;
+    }
+
+    private static void WriteAxisTlv(Stream stream, uint tag, byte[] value)
+    {
+        Span<byte> header = stackalloc byte[8];
+        BinaryPrimitives.WriteUInt32LittleEndian(header[..4], tag);
+        BinaryPrimitives.WriteInt32LittleEndian(header[4..], value.Length);
+        stream.Write(header);
+        stream.Write(value);
+    }
+
+    [Fact]
     public void InstructionAndHmiCatalog_ModbusAndEbProExport_WorksCorrectly()
     {
         var (xType, xAddr) = InstructionAndHmiCatalog.ComputeInovanceModbusMapping("X10", isH530: true);
@@ -161,31 +285,9 @@ public class CodecAndConfigUnitTests
 
 public class EndToEndMcpAndCompilerTests
 {
-    private static string RepoRoot
-    {
-        get
-        {
-            string dir = AppContext.BaseDirectory;
-            while (!string.IsNullOrEmpty(dir))
-            {
-                if (File.Exists(Path.Combine(dir, "InovanceAutoshopMcp.sln")))
-                    return dir;
-                dir = Path.GetDirectoryName(dir) ?? "";
-            }
-            throw new DirectoryNotFoundException("Could not locate InovanceAutoshopMcp.sln ancestor.");
-        }
-    }
+    private static string RepoRoot => McpTestHost.RepoRoot;
 
-    private static string McpExePath
-    {
-        get
-        {
-            string rel = Path.Combine(RepoRoot, "src", "InovanceAutoshop.McpServer", "bin", "Release", "net8.0", "inovance-autoshop-mcp.exe");
-            if (File.Exists(rel)) return rel;
-            string dbg = Path.Combine(RepoRoot, "src", "InovanceAutoshop.McpServer", "bin", "Debug", "net8.0", "inovance-autoshop-mcp.exe");
-            return File.Exists(dbg) ? dbg : rel;
-        }
-    }
+    private static string McpExePath => McpTestHost.ResolveMcpExePath();
 
     private static (int ExitCode, string Stdout, string Stderr) RunCli(string toolName, object? argsObj = null, string? workingDir = null)
     {
@@ -360,21 +462,93 @@ public class EndToEndMcpAndCompilerTests
             Assert.Equal(0, buildJson.RootElement.GetProperty("errorCount").GetInt32());
             Assert.True(File.Exists(hcppPath));
 
-            // Test variable deletion + HMI export + inspect
-            var (cDel, outDel, _) = RunCli("autoshop_delete_variables", new { projectPath = hcppPath, names = new[] { "TempSym" } });
-            Assert.Equal(0, cDel);
-            Assert.Contains("TempSym", outDel);
+            // H3U native variable deletion is disabled in the engine (native call can crash the
+            // Worker, see AutoshopEngine.V1Extensions delete_variables). The tool must fail
+            // explicitly, roll the transaction back and leave the project byte-identical.
+            string hcppBeforeDelete = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(hcppPath)));
+            var (_, outDel, _) = RunCli("autoshop_delete_variables", new { projectPath = hcppPath, names = new[] { "TempSym" }, confirm = true });
+            using (var delJson = JsonDocument.Parse(outDel))
+            {
+                Assert.False(delJson.RootElement.GetProperty("ok").GetBoolean(), outDel);
+                Assert.Contains("H3U delete_variables is disabled", outDel);
+            }
+            Assert.Equal(hcppBeforeDelete, Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(hcppPath))));
 
+            // Test HMI export + inspect (TempSym is still present because deletion was refused).
             var (cHmi, outHmi, _) = RunCli("autoshop_export_hmi_tags", new { projectPath = hcppPath, format = "ebpro_csv", plcDeviceName = "H3U_PLC" });
             Assert.Equal(0, cHmi);
             Assert.Contains("StartBtn,H3U_PLC,X,0", outHmi);
-            Assert.DoesNotContain("TempSym", outHmi);
+            Assert.Contains("TempSym", outHmi);
 
             // Recompile after mutation
             var (cComp, outComp, _) = RunCli("autoshop_compile_project", new { projectPath = hcppPath });
             Assert.Equal(0, cComp);
             using var compJson = JsonDocument.Parse(outComp);
             Assert.True(compJson.RootElement.GetProperty("ok").GetBoolean());
+        }
+        finally
+        {
+            if (Directory.Exists(tmpRoot))
+                Directory.Delete(tmpRoot, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void LiveAutoShop_BuildProject_ReturnsStructInitValueWarnings()
+    {
+        var (codeDoc, _, _) = RunCli("autoshop_doctor");
+        if (codeDoc != 0) return;
+
+        string tmpRoot = Path.Combine(Path.GetTempPath(), "inovance_build_warn_" + Guid.NewGuid().ToString("N"));
+        string outHcpp = Path.Combine(tmpRoot, "StructWarnProbe.hcpp");
+        try
+        {
+            Directory.CreateDirectory(tmpRoot);
+            var spec = new
+            {
+                projectPath = outHcpp,
+                model = "H5U",
+                description = "struct initValue warning pass-through",
+                compile = false,
+                structs = new object[]
+                {
+                    new
+                    {
+                        name = "ST_WarnProbe",
+                        members = new object[]
+                        {
+                            new { name = "iCount", dataType = "INT", initValue = "50" },
+                            new { name = "bFlag", dataType = "BOOL", initValue = "" }
+                        }
+                    }
+                },
+                pous = new object[]
+                {
+                    new
+                    {
+                        name = "MAIN",
+                        language = "LD",
+                        kind = "MAIN",
+                        networks = new object[]
+                        {
+                            new { comment = "main", il = "LD M8000\nOUT Y0" }
+                        }
+                    }
+                }
+            };
+
+            var (code, stdout, stderr) = RunCli("autoshop_build_project", spec);
+            Assert.True(code == 0, $"build_project failed: {stdout}\n{stderr}");
+            using var res = JsonDocument.Parse(stdout);
+            Assert.True(res.RootElement.GetProperty("ok").GetBoolean(), stdout);
+            JsonElement warnings = res.RootElement.GetProperty("warnings");
+            Assert.Equal(JsonValueKind.Array, warnings.ValueKind);
+            Assert.Equal(1, warnings.GetArrayLength());
+            string warning = warnings[0].GetString() ?? "";
+            Assert.StartsWith(StructMemberInitValuePolicy.WarningCode + ":", warning);
+            Assert.Contains("struct 'ST_WarnProbe'", warning);
+            Assert.Contains("member 'iCount'", warning);
+            Assert.DoesNotContain(warnings.EnumerateArray(), w => (w.GetString() ?? "").Contains("bFlag"));
         }
         finally
         {
@@ -435,5 +609,98 @@ public class EndToEndMcpAndCompilerTests
             if (Directory.Exists(tmpRoot))
                 Directory.Delete(tmpRoot, recursive: true);
         }
+    }
+
+    [Fact]
+    public void LiveAutoShop_H5U_WriteLadderIl_PreservesExecuteBlockSt()
+    {
+        var (codeDoc, _, _) = RunCli("autoshop_doctor");
+        if (codeDoc != 0) return;
+
+        string fixturePath = Path.Combine(RepoRoot, "tests", "fixtures", "execute_st_preserve.json");
+        Assert.True(File.Exists(fixturePath), $"Fixture missing: {fixturePath}");
+        string tmpRoot = Path.Combine(Path.GetTempPath(), "inovance_e2e_execute_st_" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            Directory.CreateDirectory(tmpRoot);
+            using var fixtureJson = JsonDocument.Parse(File.ReadAllText(fixturePath, Encoding.UTF8));
+            foreach (JsonProperty fileEntry in fixtureJson.RootElement.EnumerateObject())
+            {
+                byte[] content = Convert.FromBase64String(fileEntry.Value.GetString() ?? "");
+                File.WriteAllBytes(Path.Combine(tmpRoot, fileEntry.Name), content);
+            }
+
+            string projectPath = Path.Combine(tmpRoot, "NeutralExecuteFixture.hcp");
+            string ldPath = Path.Combine(tmpRoot, "SBR_EXEC.LD");
+            const string marker = "g_diMarker := 424242;";
+            Assert.Contains(marker, File.ReadAllText(ldPath, Encoding.UTF8));
+
+            var (cRead, outRead, errRead) = RunCli("autoshop_read_pou", new { projectPath, pouName = "SBR_EXEC" });
+            Assert.True(cRead == 0, $"read_pou failed: {outRead}\n{errRead}");
+            using var readJson = JsonDocument.Parse(outRead);
+            Assert.True(readJson.RootElement.GetProperty("ok").GetBoolean());
+            string il = readJson.RootElement.GetProperty("il").GetString() ?? "";
+            Assert.Contains("EXECUTE", il);
+
+            string updatedIl = il.Replace("K123 D200", "K456 D200");
+            Assert.NotEqual(il, updatedIl);
+
+            var (cWrite, outWrite, errWrite) = RunCli("autoshop_write_ladder_il", new { projectPath, pouName = "SBR_EXEC", il = updatedIl });
+            Assert.True(cWrite == 0, $"write_ladder_il failed: {outWrite}\n{errWrite}");
+            using var writeJson = JsonDocument.Parse(outWrite);
+            Assert.True(writeJson.RootElement.GetProperty("ok").GetBoolean());
+            Assert.True(writeJson.RootElement.GetProperty("roundtripVerified").GetBoolean());
+
+            Assert.Contains(marker, File.ReadAllText(ldPath, Encoding.UTF8));
+            var (_, outReadAfter, _) = RunCli("autoshop_read_pou", new { projectPath, pouName = "SBR_EXEC" });
+            using var readAfterJson = JsonDocument.Parse(outReadAfter);
+            string afterIl = readAfterJson.RootElement.GetProperty("il").GetString() ?? "";
+            Assert.Contains("K456 D200", afterIl);
+
+            // Removing a referenced EXECUTE block must abort instead of silently dropping its ST body.
+            string withoutExecute = System.Text.RegularExpressions.Regex.Replace(afterIl, @"EXECUTE\s+_STB1", "OUT\t\t M10");
+            var (_, outBlocked, _) = RunCli("autoshop_write_ladder_il", new { projectPath, pouName = "SBR_EXEC", il = withoutExecute });
+            using var blockedJson = JsonDocument.Parse(outBlocked);
+            Assert.False(blockedJson.RootElement.GetProperty("ok").GetBoolean());
+            Assert.Contains("Cannot preserve ST execution block '_STB1'", outBlocked);
+            Assert.Contains(marker, File.ReadAllText(ldPath, Encoding.UTF8));
+        }
+        finally
+        {
+            if (Directory.Exists(tmpRoot))
+                Directory.Delete(tmpRoot, recursive: true);
+        }
+    }
+}
+
+public class ProjectDefaultAssetsTests
+{
+    [Fact]
+    public void H530DefaultMainMon_IsNativeH530MonitorTablePayload()
+    {
+        byte[] mon = InovanceAutoshop.Worker.ProjectDefaultAssets.H530DefaultMainMon;
+        Assert.Equal(554, mon.Length);
+        Assert.Equal("AutoShop", Encoding.ASCII.GetString(mon, 0, 8));
+        Assert.Contains("CH530ElemMonItem", Encoding.ASCII.GetString(mon));
+        Assert.DoesNotContain("CElemMonItem", Encoding.ASCII.GetString(mon));
+        // 5 serialized CH530ElemMonItem rows, each carrying the H530ElemMonItem name in UTF-16LE.
+        byte[] rowName = Encoding.Unicode.GetBytes("H530ElemMonItem");
+        int count = 0, idx = 0;
+        while ((idx = IndexOf(mon, rowName, idx)) >= 0) { count++; idx += rowName.Length; }
+        Assert.Equal(5, count);
+    }
+
+    private static int IndexOf(byte[] haystack, byte[] needle, int start)
+    {
+        for (int i = start; i <= haystack.Length - needle.Length; i++)
+        {
+            bool ok = true;
+            for (int j = 0; j < needle.Length; j++)
+            {
+                if (haystack[i + j] != needle[j]) { ok = false; break; }
+            }
+            if (ok) return i;
+        }
+        return -1;
     }
 }

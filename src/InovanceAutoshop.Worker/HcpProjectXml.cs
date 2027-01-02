@@ -111,7 +111,8 @@ public static class HcpProjectXml
         int pouId,
         string? timestamp = null,
         string fileDesc = "",
-        int timerMs = 0)
+        int timerMs = 0,
+        int sysStFunc = 0)
     {
         string ts = timestamp ?? FormatTimestamp();
         return new XElement("file",
@@ -128,12 +129,32 @@ public static class HcpProjectXml
             new XElement("POUID", pouId),
             new XElement("Timer", timerMs),
             new XElement("Encrypted", 0),
-            new XElement("SysSTFunc", 0),
+            new XElement("SysSTFunc", sysStFunc),
             new XElement("StbParentID", 0),
             new XElement("nStbRow", -1),
             new XElement("nStbCol", -1)
         );
     }
+
+    // System libraries shipped with AutoShop (sys/SysLib/*.fe). AutoShop's own "new project" flow
+    // registers these in .hcp; without them the headless compiler cannot resolve system types
+    // such as TRIG.R_TRIG ("'上升沿1'不存在或者其成员变量不存在") once a POU using them is compiled.
+    // Layout mirrors records found in IDE-created H530 projects.
+    public static readonly (int FileType, string Caption, string FileName, int SysStFunc)[] H530SystemLibraryFiles =
+    {
+        (48, "TRIG", "TRIG.flib", 0),
+        (49, "TRIG-F_TRIG", "TRIG-F_TRIG.libtemp", 1),
+        (49, "TRIG-R_TRIG", "TRIG-R_TRIG.libtemp", 1),
+        (48, "PID_AT", "PID_AT.flib", 0),
+        (49, "PID_AT-PID_AT", "PID_AT-PID_AT.libtemp", 0),
+        (48, "PID_ATC", "PID_ATC.flib", 0),
+        (49, "PID_ATC-PID_ATC", "PID_ATC-PID_ATC.libtemp", 0),
+        (48, "AXIS_CTRL", "AXIS_CTRL.flib", 0),
+        (49, "AXIS_CTRL-AXIS_CTRL", "AXIS_CTRL-AXIS_CTRL.libtemp", 1),
+        (51, "AXIS_CTRL-SUSERAXIS", "AXIS_CTRL-SUSERAXIS.libtemp", 0),
+        (48, "GetServoSN", "GetServoSN.flib", 0),
+        (49, "GetServoSN-GetServoSN", "GetServoSN-GetServoSN.libtemp", 1),
+    };
 
     public static XDocument CreateCleanProjectDocument(
         PlcModelDescriptor model,
@@ -196,6 +217,10 @@ public static class HcpProjectXml
                 MakeFileNode(11, 25, 3, "Port Comm Param", "PortConfig.cfg", -1, ts),
                 MakeFileNode(12, 54, 3, "", "varid.vid", -1, ts)
             );
+
+            int libId = 13;
+            foreach (var lib in H530SystemLibraryFiles)
+                root.Add(MakeFileNode(libId++, lib.FileType, 3, lib.Caption, lib.FileName, -1, ts, sysStFunc: lib.SysStFunc));
         }
         else
         {
@@ -239,6 +264,17 @@ public static class HcpProjectXml
         return list;
     }
 
+    public static bool IsPouFileName(string? fileName)
+    {
+        string ext = Path.GetExtension(fileName ?? "").ToLowerInvariant();
+        return ext is ".ld" or ".st" or ".fb" or ".fc";
+    }
+
+    public static bool IsPouFileRecord(HcpFileRecord rec) =>
+        !string.IsNullOrWhiteSpace(rec.Caption) &&
+        IsPouFileName(rec.FileName) &&
+        rec.FileType is 1 or 45 or 46 or 80 or 81 or 82;
+
     public static HcpFileRecord UpsertFileNode(
         XDocument doc,
         int fileType,
@@ -250,16 +286,45 @@ public static class HcpProjectXml
         int? timerMs = null)
     {
         XElement root = doc.Root ?? throw new InvalidOperationException("Invalid .hcp XML root.");
+        caption ??= "";
+        fileName ??= "";
         string ts = FormatTimestamp();
+        string requestedStem = Path.GetFileNameWithoutExtension(fileName);
+        // 只有主程序/SBR 路径（LD/ST 的 MAIN）可以按主程序身份命中 ProgType=0 节点；
+        // FB/FC/INT/STRUCT/VAR/ENUM/LIB 等名为 MAIN 的请求不得劫持既有主程序节点。
+        bool isMainProgramWrite =
+            (fileType == 1 || fileType == 80) &&
+            (progType == 0 || progType == 1) &&
+            (string.Equals(caption.Trim(), "MAIN", StringComparison.OrdinalIgnoreCase) ||
+             string.Equals(requestedStem, "MAIN", StringComparison.OrdinalIgnoreCase));
 
         XElement? existing = root.Elements("file").FirstOrDefault(e =>
             string.Equals(e.Element("FileName")?.Value?.Trim(), fileName, StringComparison.OrdinalIgnoreCase) ||
             (ParseInt(e.Element("FileType")?.Value, -1) == fileType &&
              !string.IsNullOrEmpty(caption) &&
-             string.Equals(e.Element("Caption")?.Value?.Trim(), caption, StringComparison.OrdinalIgnoreCase)));
+             string.Equals(e.Element("Caption")?.Value?.Trim(), caption, StringComparison.OrdinalIgnoreCase)) ||
+            // 主程序节点可能以 MAIN.LD(FileType=1) 存在；仅主程序/SBR 写入按主程序身份匹配，避免再追加第二个 MAIN.ST。
+            (isMainProgramWrite && ParseInt(e.Element("ProgType")?.Value, 3) == 0));
+
+        if (existing == null && IsPouFileName(fileName) && !string.IsNullOrWhiteSpace(caption))
+        {
+            HcpFileRecord? conflict = GetFileRecords(doc).FirstOrDefault(r =>
+                IsPouFileRecord(r) &&
+                string.Equals(r.Caption.Trim(), caption.Trim(), StringComparison.OrdinalIgnoreCase));
+            if (conflict != null)
+                throw new ToolErrorException(
+                    TransactionCodes.PouNameConflict,
+                    $"POU_NAME_CONFLICT: POU '{caption.Trim()}' already exists as '{conflict.FileName}' (FileType={conflict.FileType}, ProgType={conflict.ProgType}); refusing to create a duplicate POU named '{fileName}'.");
+        }
 
         if (existing != null)
         {
+            // 既有主程序节点（ProgType=0，如工程自带 MAIN）被按 SBR 覆写会丢失主程序标识，
+            // 无头/IDE 编译会报“主程序为空”（E0066），故保留 ProgType=0。
+            int existingProgType = ParseInt(existing.Element("ProgType")?.Value, progType);
+            if (existingProgType == 0 && progType == 1)
+                progType = 0;
+
             SetChild(existing, "FileType", fileType.ToString(CultureInfo.InvariantCulture));
             SetChild(existing, "ProgType", progType.ToString(CultureInfo.InvariantCulture));
             SetChild(existing, "Caption", caption);

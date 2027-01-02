@@ -11,13 +11,51 @@
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.11.1" />
     <PackageReference Include="xunit" Version="2.9.2" />
     <PackageReference Include="xunit.runner.visualstudio" Version="2.8.2" />
+    <PackageReference Include="Xunit.SkippableFact" Version="1.5.23" />
   </ItemGroup>
 
   <ItemGroup>
     <!-- Include pure managed codec/config/catalog files directly for platform-neutral unit tests -->
     <Compile Include="..\..\src\InovanceAutoshop.Worker\HcpProjectXml.cs" Link="Shared\HcpProjectXml.cs" />
+    <Compile Include="..\..\src\InovanceAutoshop.Worker\ProjectDefaultAssets.cs" Link="Shared\ProjectDefaultAssets.cs" />
     <Compile Include="..\..\src\InovanceAutoshop.Worker\HcppContainer.cs" Link="Shared\HcppContainer.cs" />
     <Compile Include="..\..\src\InovanceAutoshop.Worker\HardwareAndMotionConfig.cs" Link="Shared\HardwareAndMotionConfig.cs" />
     <Compile Include="..\..\src\InovanceAutoshop.Worker\InstructionAndHmiCatalog.cs" Link="Shared\InstructionAndHmiCatalog.cs" />
+    <Compile Include="..\..\src\InovanceAutoshop.Worker\HmiVariableExportRules.cs" Link="Shared\HmiVariableExportRules.cs" />
+    <Compile Include="..\..\src\InovanceAutoshop.Worker\ProjectVerifyRules.cs" Link="Shared\ProjectVerifyRules.cs" />
+    <Compile Include="..\..\src\InovanceAutoshop.Worker\ProjectTransactionRules.cs" Link="Shared\ProjectTransactionRules.cs" />
+    <Compile Include="..\..\src\InovanceAutoshop.Worker\CaptureScrollDeadline.cs" Link="Shared\CaptureScrollDeadline.cs" />
+    <Compile Include="..\..\src\InovanceAutoshop.Worker\StTextNormalization.cs" Link="Shared\StTextNormalization.cs" />
+    <Compile Include="..\..\src\InovanceAutoshop.Worker\CompileArtifactPolicy.cs" Link="Shared\CompileArtifactPolicy.cs" />
+    <Compile Include="..\..\src\InovanceAutoshop.Worker\AutoshopEngine.GuiCapturePng.cs" Link="Shared\AutoshopEngine.GuiCapturePng.cs" />
+    <Compile Include="..\..\src\InovanceAutoshop.Worker\CaptureDialogObserver.cs" Link="Shared\CaptureDialogObserver.cs" />
+    <Compile Include="..\..\src\InovanceAutoshop.Worker\CaptureDesktopGuard.cs" Link="Shared\CaptureDesktopGuard.cs" />
+    <Compile Include="..\..\src\InovanceAutoshop.Worker\HiddenSessionGuard.cs" Link="Shared\HiddenSessionGuard.cs" />
+    <Compile Include="..\..\src\InovanceAutoshop.Worker\Modbus\ModbusModels.cs" Link="Shared\Modbus\ModbusModels.cs" />
+    <Compile Include="..\..\src\InovanceAutoshop.Worker\Modbus\ModbusTcpConfigReader.cs" Link="Shared\Modbus\ModbusTcpConfigReader.cs" />
+    <Compile Include="..\..\src\InovanceAutoshop.Worker\Modbus\ModbusAddressParser.cs" Link="Shared\Modbus\ModbusAddressParser.cs" />
+    <Compile Include="..\..\src\InovanceAutoshop.Worker\Modbus\ModbusMappingValidator.cs" Link="Shared\Modbus\ModbusMappingValidator.cs" />
+    <Compile Include="..\..\src\InovanceAutoshop.Worker\Modbus\ModbusReportWriter.cs" Link="Shared\Modbus\ModbusReportWriter.cs" />
+    <Compile Include="..\..\src\InovanceAutoshop.Worker\EtherCat\EtherCatModels.cs" Link="Shared\EtherCat\EtherCatModels.cs" />
+    <Compile Include="..\..\src\InovanceAutoshop.Worker\EtherCat\EtherCatArchiveReader.cs" Link="Shared\EtherCat\EtherCatArchiveReader.cs" />
+    <Compile Include="..\..\src\InovanceAutoshop.Worker\EtherCat\EtherCatSlaveAppender.cs" Link="Shared\EtherCat\EtherCatSlaveAppender.cs" />
+    <Compile Include="..\..\src\InovanceAutoshop.Worker\EtherCat\EsiCatalog.cs" Link="Shared\EtherCat\EsiCatalog.cs" />
+    <Compile Include="..\..\src\InovanceAutoshop.Worker\EtherCat\EtherCatDiagnosticService.cs" Link="Shared\EtherCat\EtherCatDiagnosticService.cs" />
+    <Compile Include="..\..\src\InovanceAutoshop.Worker\LadderStructure\LadderStructureErrorCodes.cs" Link="Shared\LadderStructure\LadderStructureErrorCodes.cs" />
+    <Compile Include="..\..\src\InovanceAutoshop.Worker\LadderStructure\LdStructureJson.cs" Link="Shared\LadderStructure\LdStructureJson.cs" />
+    <Compile Include="..\..\src\InovanceAutoshop.Worker\LadderStructure\LdStructureParentMerge.cs" Link="Shared\LadderStructure\LdStructureParentMerge.cs" />
+    <Compile Include="..\..\src\InovanceAutoshop.Worker\LadderStructure\LadderStructureModels.cs" Link="Shared\LadderStructure\LadderStructureModels.cs" />
+    <Compile Include="..\..\src\InovanceAutoshop.Worker\LadderStructure\LdPouClassifier.cs" Link="Shared\LadderStructure\LdPouClassifier.cs" />
+    <Compile Include="..\..\src\InovanceAutoshop.Worker\LadderStructure\LdPouMatcher.cs" Link="Shared\LadderStructure\LdPouMatcher.cs" />
+    <Compile Include="..\..\src\InovanceAutoshop.Worker\LadderStructure\LdStructureMapper.cs" Link="Shared\LadderStructure\LdStructureMapper.cs" />
+    <Compile Include="..\..\src\InovanceAutoshop.Worker\LadderStructure\LadderNativeConstants.cs" Link="Shared\LadderStructure\LadderNativeConstants.cs" />
+    <Compile Include="..\..\src\InovanceAutoshop.Worker\LadderStructure\LdWorkspaceTemp.cs" Link="Shared\LadderStructure\LdWorkspaceTemp.cs" />
+    <Compile Include="..\..\src\InovanceAutoshop.Worker\IsolatedConversionRunner.cs" Link="Shared\IsolatedConversionRunner.cs" />
+    <Compile Include="..\..\src\InovanceAutoshop.Worker\IsolatedTxNativeRunner.cs" Link="Shared\IsolatedTxNativeRunner.cs" />
+    <Compile Include="..\..\src\InovanceAutoshop.Worker\IsolatedRunnerCommon.cs" Link="Shared\IsolatedRunnerCommon.cs" />
+    <Compile Include="..\..\src\InovanceAutoshop.Worker\IsolatedLdStructureRunner.cs" Link="Shared\IsolatedLdStructureRunner.cs" />
+    <Compile Include="..\..\src\InovanceAutoshop.Worker\StructMemberInitValuePolicy.cs" Link="Shared\StructMemberInitValuePolicy.cs" />
+    <Compile Include="..\..\src\InovanceAutoshop.McpServer\McpToolCatalog.cs" Link="Shared\McpToolCatalog.cs" />
+    <Compile Include="..\..\src\InovanceAutoshop.McpServer\WorkerClient.cs" Link="Shared\WorkerClient.cs" />
   </ItemGroup>
 </Project>

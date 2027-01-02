@@ -1,0 +1,17 @@
+AutoShop
+	2
+PROG
+ROOT
+	FILE	MAIN.LD
+VAR
+ROOT
+	STRUROOT	结构体
+		FILE	ST_HmiProbe.stru
+	ENUMROOT	枚举
+	FILE	VarList.gdt
+	FILE	功能块实例.fbi
+	FILE	MainVar.gvt
+FB
+ROOT
+FC
+ROOT

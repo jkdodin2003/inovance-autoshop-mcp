@@ -101,7 +101,21 @@ public static class Program
         using var argDoc = JsonDocument.Parse(rawJson);
         JsonElement resolvedArgs = ResolveRelativePathsInArgs(argDoc.RootElement);
         using var worker = new WorkerClient(explicitAutoShopDir, explicitWorker);
-        JsonElement result = await worker.CallAsync(tool.Action, resolvedArgs);
+        JsonElement result;
+        try
+        {
+            result = await worker.CallAsync(tool.Action, resolvedArgs);
+        }
+        catch (WorkerTimeoutException ex)
+        {
+            Console.WriteLine(JsonSerializer.Serialize(new { ok = false, errorCode = "E_WORKER_TIMEOUT", error = ex.Message }, PrettyJsonOptions));
+            return 1;
+        }
+        catch (InvalidOperationException ex) when (ex.Message.StartsWith("E_WORKER_EXITED:", StringComparison.Ordinal))
+        {
+            Console.WriteLine(JsonSerializer.Serialize(new { ok = false, errorCode = "E_WORKER_EXITED", error = ex.Message }, PrettyJsonOptions));
+            return 1;
+        }
         Console.WriteLine(JsonSerializer.Serialize(result, PrettyJsonOptions));
 
         bool ok = !result.TryGetProperty("ok", out var okProp) || okProp.ValueKind != JsonValueKind.False;
@@ -440,6 +454,15 @@ public static class Program
             }
             catch (Exception ex)
             {
+                JsonObject errPayload = new()
+                {
+                    ["ok"] = false,
+                    ["error"] = ex.Message
+                };
+                if (ex is WorkerTimeoutException)
+                    errPayload["errorCode"] = "E_WORKER_TIMEOUT";
+                else if (ex is InvalidOperationException && ex.Message.StartsWith("E_WORKER_EXITED:", StringComparison.Ordinal))
+                    errPayload["errorCode"] = "E_WORKER_EXITED";
                 var errContent = new JsonObject
                 {
                     ["content"] = new JsonArray
@@ -447,7 +470,7 @@ public static class Program
                         new JsonObject
                         {
                             ["type"] = "text",
-                            ["text"] = JsonSerializer.Serialize(new { ok = false, error = ex.Message }, PrettyJsonOptions)
+                            ["text"] = JsonSerializer.Serialize(errPayload, PrettyJsonOptions)
                         }
                     },
                     ["isError"] = true

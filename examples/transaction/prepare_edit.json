@@ -1,0 +1,30 @@
+{
+  "projectPath": "D:/Work/LineCtrl/LineCtrl.hcp",
+  "operations": [
+    {
+      "tool": "upsert_variables",
+      "args": {
+        "tableName": "MainVar",
+        "variables": [
+          {
+            "name": "g_bManualMode",
+            "dataType": "BOOL",
+            "initValue": "0",
+            "comment": "manual mode request"
+          }
+        ]
+      }
+    },
+    {
+      "tool": "upsert_st_pou",
+      "args": {
+        "pouName": "SBR_MANUAL_MODE",
+        "pouKind": "SBR",
+        "code": "g_bManualMode := TRUE;"
+      }
+    }
+  ],
+  "verify": true,
+  "compile": true,
+  "ttlMinutes": 30
+}

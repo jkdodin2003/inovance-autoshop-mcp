@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -244,6 +245,10 @@ public sealed unsafe partial class AutoshopEngine
         ProjectWorkspaceContext ws = HcppContainer.ResolveWorkspace(projectPath, isCreate: false, packHcppOverride: packOverride);
         XDocument doc = HcpProjectXml.LoadHcp(ws.HcpPath);
         bool isH530 = HcpProjectXml.IsH530Document(doc);
+
+        if (!isH530 && new[] { "GCMModal", "HardwareFile" }.Any(field =>
+            doc.Root?.Element(field)?.Value.Trim().StartsWith("H3U", StringComparison.OrdinalIgnoreCase) == true))
+            throw new NotSupportedException("H3U delete_variables is disabled because the native operation can crash AutoShop Worker.");
 
         using var session = OpenProjectSession(ws, doc, isH530);
         var deleted = new List<string>();
@@ -628,12 +633,41 @@ public sealed unsafe partial class AutoshopEngine
         bool onlyMappedOrHmi = GetBool(args, "onlyMappedOrHmi", defaultValue: false);
         string? outputPath = GetStr(args, "outputPath");
 
-        ProjectWorkspaceContext ws = HcppContainer.ResolveWorkspace(projectPath, isCreate: false, packHcppOverride: false);
-        XDocument doc = HcpProjectXml.LoadHcp(ws.HcpPath);
+        bool writeBack = GetBool(args, "writeBack", defaultValue: false);
+        string? backupRoot = GetStr(args, "backupRoot");
+
+        ProjectWorkspaceContext ws = HcppContainer.ResolveReadOnly(projectPath);
+        string originalCwd = Directory.GetCurrentDirectory();
+        string? tempRoot = null;
+        ProjectWorkspaceContext workWs = ws;
+        bool sourceModified = false;
+        var modifiedFiles = new List<string>();
+        string? backupPath = null;
+        Dictionary<string, string>? beforeSnapshot = null;
+        if (ws.SnapshotPath == null)
+        {
+            if (writeBack)
+            {
+                // Explicit opt-in: legacy behaviour where the native session initialises and writes addresses back
+                // into the project directory. Snapshot + full backup first so the caller sees and can undo what changed.
+                beforeSnapshot = SnapshotAllFiles(ws.ProjectDir);
+                backupPath = BackupProjectDir(ws.ProjectDir, backupRoot);
+            }
+            else
+            {
+                // Default: isolate the native session in a throwaway temp copy; the source project stays untouched.
+                workWs = CloneWorkspaceToTemp(ws, out tempRoot);
+            }
+        }
+
+        try
+        {
+        XDocument doc = HcpProjectXml.LoadHcp(workWs.HcpPath);
         bool isH530 = HcpProjectXml.IsH530Document(doc);
 
-        using var session = OpenProjectSession(ws, doc, isH530);
         var rawTags = new List<ExportedHmiTag>();
+        using (var session = OpenProjectSession(workWs, doc, isH530))
+        {
 
         if (isH530)
         {
@@ -724,6 +758,21 @@ public sealed unsafe partial class AutoshopEngine
             }
         }
 
+        }
+
+        if (writeBack && beforeSnapshot != null)
+        {
+            Dictionary<string, string> afterSnapshot = SnapshotAllFiles(ws.ProjectDir);
+            foreach (var kv in afterSnapshot.OrderBy(k => k.Key, StringComparer.Ordinal))
+            {
+                if (!beforeSnapshot.TryGetValue(kv.Key, out string? oldVal) || !string.Equals(oldVal, kv.Value, StringComparison.Ordinal))
+                    modifiedFiles.Add(kv.Key.Replace('\\', '/'));
+            }
+            foreach (string rel in beforeSnapshot.Keys.Where(k => !afterSnapshot.ContainsKey(k)).OrderBy(k => k, StringComparer.Ordinal))
+                modifiedFiles.Add(rel.Replace('\\', '/'));
+            sourceModified = modifiedFiles.Count > 0;
+        }
+
         var (formatted, exportedTags) = InstructionAndHmiCatalog.FormatHmiExport(rawTags, format, plcDeviceName, onlyMappedOrHmi);
         string? writtenFile = null;
         if (!string.IsNullOrWhiteSpace(outputPath))
@@ -741,13 +790,63 @@ public sealed unsafe partial class AutoshopEngine
         return new
         {
             ok = true,
+            snapshotPath = ws.SnapshotPath, snapshotUtc = ws.SnapshotUtc, warning = ws.SnapshotWarning,
             format,
             plcDeviceName,
             tagCount = exportedTags.Count,
             outputPath = writtenFile,
             csvContent = string.IsNullOrEmpty(formatted) ? null : formatted,
-            tags = exportedTags
+            tags = exportedTags,
+            writeBack,
+            isolated = workWs != ws,
+            sourceModified,
+            modifiedFiles,
+            backupPath
         };
+        }
+        finally
+        {
+            try { Directory.SetCurrentDirectory(originalCwd); } catch { }
+            if (tempRoot != null)
+            {
+                try { if (Directory.Exists(tempRoot)) Directory.Delete(tempRoot, true); } catch { }
+            }
+        }
+    }
+
+    // Full-directory snapshot (relative path -> "length:sha256") used by writeBack mode to report changed files.
+    private static Dictionary<string, string> SnapshotAllFiles(string projectDir)
+    {
+        var map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (string file in Directory.EnumerateFiles(projectDir, "*", SearchOption.AllDirectories))
+        {
+            string rel = Path.GetRelativePath(projectDir, file);
+            map[rel] = ComputeFileDigest(file);
+        }
+        return map;
+    }
+
+    private static string ComputeFileDigest(string file)
+    {
+        using FileStream fs = File.OpenRead(file);
+        return fs.Length.ToString(CultureInfo.InvariantCulture) + ":" + Convert.ToHexString(SHA256.HashData(fs)).ToLowerInvariant();
+    }
+
+    private static string BackupProjectDir(string projectDir, string? backupRoot)
+    {
+        string root = !string.IsNullOrWhiteSpace(backupRoot)
+            ? Path.GetFullPath(backupRoot!)
+            : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "InovanceAutoshopMcp", "backups");
+        string dst = Path.Combine(root, "hmi-export-tags-" + DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture) + "-" + Guid.NewGuid().ToString("N")[..8]);
+        Directory.CreateDirectory(dst);
+        foreach (string file in Directory.EnumerateFiles(projectDir, "*", SearchOption.AllDirectories))
+        {
+            string target = Path.Combine(dst, Path.GetRelativePath(projectDir, file));
+            string? parent = Path.GetDirectoryName(target);
+            if (!string.IsNullOrEmpty(parent)) Directory.CreateDirectory(parent);
+            File.Copy(file, target, overwrite: true);
+        }
+        return dst;
     }
 
     // =========================================================================
@@ -787,7 +886,8 @@ public sealed unsafe partial class AutoshopEngine
         string language,  // "ST" or "LD"
         string? stCode,
         string? ladderIl,
-        JsonElement? parametersArr)
+        JsonElement? parametersArr,
+        bool allowReplaceParameters = false)
     {
         bool isFc = pouKind.Equals("FC", StringComparison.OrdinalIgnoreCase);
         bool isLd = language.Equals("LD", StringComparison.OrdinalIgnoreCase);
@@ -807,12 +907,29 @@ public sealed unsafe partial class AutoshopEngine
         // EditType: 0 = LD (Ladder), 1 = ST (Structured Text)
         ((delegate* unmanaged[Thiscall]<IntPtr, int, void>)GetVSlot(pInner, 38))(pInner, isLd ? 0 : 1);
 
-        ClearUdMembers(pUd);
+        string ext = isFc ? ".FC" : ".FB";
+        string fileName = stem + ext;
+        string fullPath = Path.Combine(ws.ProjectDir, fileName);
+        bool exists = File.Exists(fullPath);
+        bool hasParamsArr = parametersArr.HasValue && parametersArr.Value.ValueKind == JsonValueKind.Array;
+        int existingParamCount = 0;
+        if (exists && pUd != IntPtr.Zero)
+        {
+            IntPtr pInfoOld = pUd + 0x34;
+            existingParamCount = ((delegate* unmanaged[Thiscall]<IntPtr, int>)GetVSlot(pInfoOld, 1))(pInfoOld);
+        }
 
         int idx = 0;
-        if (parametersArr.HasValue && parametersArr.Value.ValueKind == JsonValueKind.Array)
+        bool parametersPreserved = false;
+        if (hasParamsArr)
         {
-            foreach (JsonElement p in parametersArr.Value.EnumerateArray())
+            if (exists && !allowReplaceParameters)
+                throw new ToolErrorException(
+                    TransactionCodes.ReplaceParametersRequired,
+                    $"REPLACE_PARAMETERS_REQUIRED: existing {pouKind} '{stem}' keeps its parameter/local variable table by default; pass replaceParameters=true explicitly to rebuild it from 'parameters'.");
+            ClearUdMembers(pUd);
+            var pArrSafe = parametersArr.GetValueOrDefault();
+            foreach (JsonElement p in pArrSafe.EnumerateArray())
             {
                 string pName = RequireStr(p, "name");
                 string pType = NormalizeInovanceDataType(GetStr(p, "dataType") ?? "BOOL");
@@ -829,10 +946,21 @@ public sealed unsafe partial class AutoshopEngine
                 AddUdMember(pUd, idx++, pName, pType, fbVarKind, initVal, comment);
             }
         }
+        else if (exists)
+        {
+            // Preserve existing parameter/local table and internal variables untouched.
+            parametersPreserved = true;
+            idx = existingParamCount;
+        }
+        else
+        {
+            ClearUdMembers(pUd);
+        }
 
         string? decompiledIl = null;
         if (isLd)
         {
+            Dictionary<string, string> preservedStbCodes = CaptureExistingStbCodes(session, fullPath, requireReadableExisting: false);
             // CH530FBType::Serialize uses [pInner + 0x6C] as CLDData* when editType == 0
             IntPtr pLd = *(IntPtr*)(pInner + 0x6C);
             if (pLd == IntPtr.Zero)
@@ -854,6 +982,8 @@ public sealed unsafe partial class AutoshopEngine
                 throw new InvalidOperationException($"Ladder IL -> LD conversion failed inside {pouKind} '{stem}': {detail}");
             }
 
+            RestorePreservedStbCodes(pLd, preservedStbCodes, fullPath);
+
             IntPtr pIlOut = CreateILData();
             var fnConvLdToIl = (delegate* unmanaged[Thiscall]<IntPtr, IntPtr, IntPtr, int>)GetVSlot(session.Converter, 17);
             if (fnConvLdToIl(session.Converter, pLd, pIlOut) != 0)
@@ -870,9 +1000,7 @@ public sealed unsafe partial class AutoshopEngine
             TextDataSetText(pTxt, NormalizeCrLf(stCode ?? ""));
         }
 
-        string ext = isFc ? ".FC" : ".FB";
-        string fileName = stem + ext;
-        string fullPath = Path.Combine(ws.ProjectDir, fileName);
+        string? beforeSha256 = ComputePouFileSha256OrNull(fullPath);
         if (!BaseDataSave(pUd, fullPath))
             throw new InvalidOperationException($"Failed to save {pouKind} file '{fullPath}'.");
 
@@ -886,7 +1014,7 @@ public sealed unsafe partial class AutoshopEngine
 
         int fileType = isFc ? (isLd ? 46 : 82) : (isLd ? 45 : 81);
         int progType = isFc ? 8 : 7;
-        HcpProjectXml.UpsertFileNode(doc, fileType: fileType, progType: progType, caption: stem, fileName: fileName, explicitPouId: -1);
+        HcpFileRecord nodeRec = HcpProjectXml.UpsertFileNode(doc, fileType: fileType, progType: progType, caption: stem, fileName: fileName, explicitPouId: -1);
         HcpProjectXml.SaveHcp(doc, ws.HcpPath);
         HcppPackSummary? packed = ws.CommitIfNeeded();
 
@@ -900,10 +1028,29 @@ public sealed unsafe partial class AutoshopEngine
             filePath = fullPath,
             sizeBytes = new FileInfo(fullPath).Length,
             parameterCount = idx,
+            parametersPreserved,
             decompiledIl,
+            pouFileBeforeSha256 = beforeSha256,
+            pouFileAfterSha256 = ComputePouFileSha256OrNull(fullPath),
+            hcpNode = new
+            {
+                id = nodeRec.Id,
+                fileType = nodeRec.FileType,
+                progType = nodeRec.ProgType,
+                caption = nodeRec.Caption,
+                fileName = nodeRec.FileName,
+                pouId = nodeRec.PouId
+            },
             hcpPath = ws.HcpPath,
             hcppPath = packed?.HcppPath
         };
+    }
+
+    private static string? ComputePouFileSha256OrNull(string path)
+    {
+        if (!File.Exists(path)) return null;
+        byte[] bytes = File.ReadAllBytes(path);
+        return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes)).ToLowerInvariant();
     }
 
     private object ReadH530UdDetails(NativeProjectSession session, string name, bool isFc, bool includeCode)
@@ -1001,4 +1148,58 @@ public sealed unsafe partial class AutoshopEngine
             return vs;
         return null;
     }
-}
+
+    // =========================================================================
+    // Headless compile helpers: shadow workspace, ECAM registration
+    // =========================================================================
+
+    private static void CopyProjectForShadowCompile(string srcDir, string dstDir, string? artifactFolder = null)
+    {
+        Directory.CreateDirectory(dstDir);
+        foreach (string file in Directory.EnumerateFiles(srcDir, "*", SearchOption.TopDirectoryOnly))
+        {
+            string name = Path.GetFileName(file);
+            if (name.EndsWith(".hcpp", StringComparison.OrdinalIgnoreCase)) continue;
+            if (name.Contains("_备份_", StringComparison.Ordinal)) continue;
+            File.Copy(file, Path.Combine(dstDir, name), overwrite: true);
+        }
+        foreach (string dir in Directory.EnumerateDirectories(srcDir, "*", SearchOption.TopDirectoryOnly))
+        {
+            string name = Path.GetFileName(dir);
+            if (CompileArtifactPolicy.IsShadowSkippedDirectory(name, artifactFolder))
+                continue;
+            CopyDirectoryRecursive(dir, Path.Combine(dstDir, name));
+        }
+        Directory.CreateDirectory(Path.Combine(dstDir, "Compile"));
+    }
+
+    private static void CopyDirectoryRecursive(string srcDir, string dstDir)
+    {
+        Directory.CreateDirectory(dstDir);
+        foreach (string file in Directory.EnumerateFiles(srcDir, "*", SearchOption.TopDirectoryOnly))
+            File.Copy(file, Path.Combine(dstDir, Path.GetFileName(file)), overwrite: true);
+        foreach (string dir in Directory.EnumerateDirectories(srcDir, "*", SearchOption.TopDirectoryOnly))
+            CopyDirectoryRecursive(dir, Path.Combine(dstDir, Path.GetFileName(dir)));
+    }
+
+    private void RegisterProjectEcamVariables(XDocument doc)
+    {
+        if (_fnGetVarByName == null || _fnAddVar2Table == null) return;
+        var ecamNames = HcpProjectXml.GetFileRecords(doc)
+            .Where(r => r.FileType == 55 && r.FileName.EndsWith(".tr", StringComparison.OrdinalIgnoreCase))
+            .Select(r => string.IsNullOrWhiteSpace(r.Alias) ? r.Caption : r.Alias)
+            .Where(n => !string.IsNullOrWhiteSpace(n))
+            .Distinct(StringComparer.Ordinal)
+            .ToList();
+        if (ecamNames.Count == 0) return;
+
+        IntPtr pMainTbl = _fnLoadVarTbl(MakeByValCStringW("MainVar"));
+        if (pMainTbl == IntPtr.Zero) return;
+        foreach (string ecamName in ecamNames)
+        {
+            if (_fnGetVarByName(MakeByValCStringW(ecamName)) != IntPtr.Zero) continue;
+            _fnAddVar2Table(MakeByValCStringW(ecamName), MakeByValCStringW("_sMC_CAMTABLE"), pMainTbl);
+        }
+    }
+
+    }
