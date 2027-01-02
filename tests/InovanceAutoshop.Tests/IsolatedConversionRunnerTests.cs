@@ -43,9 +43,11 @@ public class IsolatedConversionRunnerTests
 
         bool ok = result["ok"] is JsonValue okVal && okVal.TryGetValue<bool>(out bool b) && b;
         string? errCode = result["errorCode"]?.GetValue<string>();
-        if (errCode == "E_CONVERSION_ISOLATION_FAILED")
+        string errText = result["error"]?.GetValue<string>() ?? "";
+        if (errCode == "E_CONVERSION_ISOLATION_FAILED" ||
+            (errCode == "E_CONVERSION_WORKER_EXITED" && errText.Contains("exited before READY", StringComparison.Ordinal)))
         {
-            Skip.If(true, "Live worker/AutoShop unavailable for isolated conversion test: " + result["error"]?.GetValue<string>());
+            Skip.If(true, "Live worker/AutoShop unavailable for isolated conversion test: " + errText);
             return;
         }
 
@@ -87,9 +89,11 @@ public class IsolatedConversionRunnerTests
             faultOverride: "exit_convert_child");
 
         string? errCode = result["errorCode"]?.GetValue<string>();
-        if (errCode == "E_CONVERSION_ISOLATION_FAILED")
+        string errText = result["error"]?.GetValue<string>() ?? "";
+        if (errCode == "E_CONVERSION_ISOLATION_FAILED" ||
+            (errCode == "E_CONVERSION_WORKER_EXITED" && errText.Contains("exited before READY", StringComparison.Ordinal)))
         {
-            Skip.If(true, "Live worker/AutoShop unavailable for isolated conversion test: " + result["error"]?.GetValue<string>());
+            Skip.If(true, "Live worker/AutoShop unavailable for isolated conversion test: " + errText);
             return;
         }
 

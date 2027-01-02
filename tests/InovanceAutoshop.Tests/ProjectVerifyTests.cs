@@ -108,12 +108,19 @@ public class ProjectVerifyPureTests
             Assert.False(invalidChars.Ok);
             Assert.Equal(ProjectToolCodes.InvalidProject, invalidChars.Code);
 
-            // Relative path resolves to the same normalized full path.
-            string rel = Path.GetRelativePath(Directory.GetCurrentDirectory(), projDir);
+            // Relative path resolves to the same normalized full path (when temp dir is on a different
+            // Windows drive from CWD, fall back to the read-only synthetic fixture on the repo drive).
+            string relTarget = projDir;
+            string rel = Path.GetRelativePath(Directory.GetCurrentDirectory(), relTarget);
+            if (Path.IsPathRooted(rel))
+            {
+                relTarget = Path.Combine(McpTestHost.RepoRoot, "tests", "fixtures", "hmi_synthetic", "project");
+                rel = Path.GetRelativePath(Directory.GetCurrentDirectory(), relTarget);
+            }
             Assert.False(Path.IsPathRooted(rel));
             var relResult = ProjectPaths.ValidateProjectPath(rel);
             Assert.True(relResult.Ok);
-            Assert.Equal(ProjectPaths.Normalize(projDir), relResult.FullPath);
+            Assert.Equal(ProjectPaths.Normalize(relTarget), relResult.FullPath);
         }
         finally { Directory.Delete(root, true); }
     }

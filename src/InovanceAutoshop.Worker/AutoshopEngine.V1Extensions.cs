@@ -246,10 +246,6 @@ public sealed unsafe partial class AutoshopEngine
         XDocument doc = HcpProjectXml.LoadHcp(ws.HcpPath);
         bool isH530 = HcpProjectXml.IsH530Document(doc);
 
-        if (!isH530 && new[] { "GCMModal", "HardwareFile" }.Any(field =>
-            doc.Root?.Element(field)?.Value.Trim().StartsWith("H3U", StringComparison.OrdinalIgnoreCase) == true))
-            throw new NotSupportedException("H3U delete_variables is disabled because the native operation can crash AutoShop Worker.");
-
         using var session = OpenProjectSession(ws, doc, isH530);
         var deleted = new List<string>();
 

@@ -462,23 +462,20 @@ public class EndToEndMcpAndCompilerTests
             Assert.Equal(0, buildJson.RootElement.GetProperty("errorCount").GetInt32());
             Assert.True(File.Exists(hcppPath));
 
-            // H3U native variable deletion is disabled in the engine (native call can crash the
-            // Worker, see AutoshopEngine.V1Extensions delete_variables). The tool must fail
-            // explicitly, roll the transaction back and leave the project byte-identical.
-            string hcppBeforeDelete = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(hcppPath)));
-            var (_, outDel, _) = RunCli("autoshop_delete_variables", new { projectPath = hcppPath, names = new[] { "TempSym" }, confirm = true });
+            // Test H3U variable deletion (CGVTList::RemoveAt vtable slot 16, fixed in 3a2fea7) + HMI export + inspect
+            var (cDel, outDel, errDel) = RunCli("autoshop_delete_variables", new { projectPath = hcppPath, names = new[] { "TempSym" }, confirm = true });
+            Assert.True(cDel == 0, $"H3U delete_variables failed: {outDel}\n{errDel}");
             using (var delJson = JsonDocument.Parse(outDel))
             {
-                Assert.False(delJson.RootElement.GetProperty("ok").GetBoolean(), outDel);
-                Assert.Contains("H3U delete_variables is disabled", outDel);
+                Assert.True(delJson.RootElement.GetProperty("ok").GetBoolean(), outDel);
+                Assert.Contains("TempSym", outDel);
             }
-            Assert.Equal(hcppBeforeDelete, Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(hcppPath))));
 
-            // Test HMI export + inspect (TempSym is still present because deletion was refused).
+            // Test HMI export + inspect (TempSym must be gone after deletion).
             var (cHmi, outHmi, _) = RunCli("autoshop_export_hmi_tags", new { projectPath = hcppPath, format = "ebpro_csv", plcDeviceName = "H3U_PLC" });
             Assert.Equal(0, cHmi);
             Assert.Contains("StartBtn,H3U_PLC,X,0", outHmi);
-            Assert.Contains("TempSym", outHmi);
+            Assert.DoesNotContain("TempSym", outHmi);
 
             // Recompile after mutation
             var (cComp, outComp, _) = RunCli("autoshop_compile_project", new { projectPath = hcppPath });
